@@ -1,0 +1,1097 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BUILT_IN_PROTOCOLS,
+  ER_YAG_MODES,
+  HANDPIECES,
+  ND_YAG_MODES,
+  applyHandpieceToSettings,
+  areSettingsModified,
+  getProtocolStepSettings,
+  syncSettingsPowerAndEnergy,
+} from './data/protocols';
+import {
+  DriveImageFile,
+  HandpieceSpec,
+  LaserProtocol,
+  LaserSettings,
+  SystemSettings,
+  TeachingSlide,
+  Wavelength,
+} from './types/laser';
+import { LightWalkerConsole } from './components/LightWalkerConsole';
+import { DriveReferencePanel } from './components/DriveReferencePanel';
+import { TeachingStudioPanel } from './components/TeachingStudioPanel';
+import { GuiAssetsPanel } from './components/GuiAssetsPanel';
+import { ProcedureAdminPanel } from './components/ProcedureAdminPanel';
+import { HandpieceAdminPanel } from './components/HandpieceAdminPanel';
+import {
+  GuiAssetOverrides,
+  loadGuiAssets,
+  saveGuiAssets,
+} from './data/guiAssets';
+import { renderTeachingScreenshotPng } from './utils/exportScreenshot';
+import { Camera, PanelRight, PinOff } from 'lucide-react';
+
+const CUSTOM_PRESETS_KEY = 'lightwalker_custom_presets_v1';
+const PROTOCOLS_CATALOG_KEY = 'lightwalker_protocols_catalog_v1';
+const HANDPIECES_CATALOG_KEY = 'lightwalker_handpieces_catalog_v1';
+const CATALOG_MIGRATION_V3_KEY = 'lightwalker_catalog_migration_v3';
+const SYSTEM_SETTINGS_KEY = 'lightwalker_system_settings_v1';
+
+function createDefaultSystemSettings(): SystemSettings {
+  const now = new Date();
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  const yyyy = now.getFullYear();
+  const hh = String(now.getHours()).padStart(2, '0');
+  const min = String(now.getMinutes()).padStart(2, '0');
+  return {
+    dateStr: `${mm}/${dd}/${yyyy}`,
+    timeStr: `${hh}:${min}`,
+    soundVolume: 30,
+    brightness: 50,
+    presentationVideo: "Don't show on startup",
+    tutorial: 'Show on startup',
+    welcomeScreen: true,
+    isLocked: true,
+    configurationCode: '',
+    licenseCode: '',
+    erbiumPointerIntensity: 50,
+    erbiumDisplayMode: 'Display Power',
+    standbyTimeout: '2:00',
+    sleepTimeout: '---',
+  };
+}
+
+function loadSystemSettings(): SystemSettings {
+  const defaults = createDefaultSystemSettings();
+  try {
+    const raw = localStorage.getItem(SYSTEM_SETTINGS_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<SystemSettings>;
+    return {
+      ...defaults,
+      ...parsed,
+      soundVolume:
+        typeof parsed.soundVolume === 'number'
+          ? Math.min(100, Math.max(0, parsed.soundVolume))
+          : defaults.soundVolume,
+      brightness:
+        typeof parsed.brightness === 'number'
+          ? Math.min(100, Math.max(0, parsed.brightness))
+          : defaults.brightness,
+      erbiumPointerIntensity:
+        typeof parsed.erbiumPointerIntensity === 'number'
+          ? Math.min(100, Math.max(0, parsed.erbiumPointerIntensity))
+          : defaults.erbiumPointerIntensity,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+const BUILT_IN_HP_MAP = new Map(HANDPIECES.map((hp) => [hp.id, hp]));
+const BUILT_IN_PROTOCOL_MAP = new Map(BUILT_IN_PROTOCOLS.map((p) => [p.id, p]));
+
+function loadMigratedHandpieces(): HandpieceSpec[] {
+  try {
+    const savedHp = localStorage.getItem(HANDPIECES_CATALOG_KEY);
+    if (!savedHp) return [...HANDPIECES];
+    const parsed = JSON.parse(savedHp) as HandpieceSpec[];
+    if (!Array.isArray(parsed) || parsed.length === 0) return [...HANDPIECES];
+
+    const alreadyMigratedV3 = localStorage.getItem(CATALOG_MIGRATION_V3_KEY) === '1';
+    if (!alreadyMigratedV3) {
+      const customHps = parsed.filter((hp) => !BUILT_IN_HP_MAP.has(hp.id));
+      return [...HANDPIECES.map((hp) => ({ ...hp })), ...customHps];
+    }
+
+    return parsed.map((hp) => {
+      const builtIn = BUILT_IN_HP_MAP.get(hp.id);
+      if (!builtIn) return hp;
+      return {
+        ...builtIn,
+        ...hp,
+        availableSpotSizesMm: hp.availableSpotSizesMm ?? builtIn.availableSpotSizesMm,
+        defaultMetric: hp.defaultMetric ?? builtIn.defaultMetric,
+      };
+    });
+  } catch {
+    return [...HANDPIECES];
+  }
+}
+
+function loadMigratedProtocols(currentHandpieces: HandpieceSpec[]): LaserProtocol[] {
+  try {
+    const hpMap = new Map(currentHandpieces.map((hp) => [hp.id, hp]));
+    const savedCatalog = localStorage.getItem(PROTOCOLS_CATALOG_KEY);
+    if (savedCatalog) {
+      const parsed = JSON.parse(savedCatalog) as LaserProtocol[];
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const alreadyMigratedV3 = localStorage.getItem(CATALOG_MIGRATION_V3_KEY) === '1';
+        if (!alreadyMigratedV3) {
+          const customOrUserAdded = parsed.filter(
+            (p) => p.isCustom || !BUILT_IN_PROTOCOL_MAP.has(p.id)
+          );
+          return [
+            ...BUILT_IN_PROTOCOLS.map((p) => ({
+              ...p,
+              settings: syncSettingsPowerAndEnergy(p.settings, hpMap.get(p.settings.handpieceId)),
+            })),
+            ...customOrUserAdded.map((p) => ({
+              ...p,
+              settings: syncSettingsPowerAndEnergy(p.settings, hpMap.get(p.settings.handpieceId)),
+            })),
+          ];
+        }
+
+        return parsed.map((p) => {
+          const hp = hpMap.get(p.settings.handpieceId);
+          return {
+            ...p,
+            settings: syncSettingsPowerAndEnergy(p.settings, hp),
+            steps: p.steps?.map((st) => ({
+              ...st,
+              settings: syncSettingsPowerAndEnergy(
+                st.settings,
+                hpMap.get(st.settings.handpieceId)
+              ),
+            })),
+          };
+        });
+      }
+    }
+    const legacyCustom = localStorage.getItem(CUSTOM_PRESETS_KEY);
+    const customList = legacyCustom
+      ? (JSON.parse(legacyCustom) as LaserProtocol[])
+      : [];
+    return [...BUILT_IN_PROTOCOLS, ...customList];
+  } catch {
+    return [...BUILT_IN_PROTOCOLS];
+  }
+}
+
+export default function App() {
+  const [handpieces, setHandpieces] = useState<HandpieceSpec[]>(loadMigratedHandpieces);
+  const [protocols, setProtocols] = useState<LaserProtocol[]>(() =>
+    loadMigratedProtocols(handpieces)
+  );
+
+  const allProtocols = protocols;
+
+  const [activeProtocol, setActiveProtocol] = useState<LaserProtocol>(() => {
+    return (
+      protocols.find((p) => p.id === 'cons-prep-dentin-caries') ||
+      protocols[0] ||
+      BUILT_IN_PROTOCOLS[0]
+    );
+  });
+  const [activeStepNumber, setActiveStepNumber] = useState<number>(1);
+  const [settings, setSettings] = useState<LaserSettings>(
+    activeProtocol.steps?.[0]?.settings ?? activeProtocol.settings
+  );
+
+  const [systemState, setSystemState] = useState<'STANDBY' | 'READY'>('STANDBY');
+  const [cumulativeEnergyJ, setCumulativeEnergyJ] = useState<number>(0);
+  const [pulseCount, setPulseCount] = useState<number>(0);
+  const [isFiring, setIsFiring] = useState<boolean>(false);
+
+  const [rightTab, setRightTab] = useState<'studio' | 'drive' | 'admin'>('studio');
+  const [adminSubTab, setAdminSubTab] = useState<'procedures' | 'handpieces' | 'assets'>('procedures');
+  const [guiAssets, setGuiAssets] = useState<GuiAssetOverrides>(() => loadGuiAssets());
+  const [pinnedReference, setPinnedReference] = useState<DriveImageFile | null>(null);
+  const [showCompareBanner, setShowCompareBanner] = useState<boolean>(true);
+  const [slides, setSlides] = useState<TeachingSlide[]>([]);
+  const [quickCapturing, setQuickCapturing] = useState<boolean>(false);
+  const [systemSettings, setSystemSettings] = useState<SystemSettings>(loadSystemSettings);
+
+  const consoleSectionRef = useRef<HTMLDivElement>(null);
+  const companionSectionRef = useRef<HTMLElement>(null);
+  const settingsRef = useRef<LaserSettings>(settings);
+  const systemStateRef = useRef<'STANDBY' | 'READY'>(systemState);
+  const systemSettingsRef = useRef<SystemSettings>(systemSettings);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const footswitchRafRef = useRef<number | null>(null);
+  const footswitchActiveRef = useRef<boolean>(false);
+  const timerFloatRef = useRef<number>(settings.timerSec ?? 60);
+  const pulseAccumulatorRef = useRef<number>(0);
+
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
+
+  useEffect(() => {
+    systemStateRef.current = systemState;
+  }, [systemState]);
+
+  useEffect(() => {
+    systemSettingsRef.current = systemSettings;
+    try {
+      localStorage.setItem(SYSTEM_SETTINGS_KEY, JSON.stringify(systemSettings));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [systemSettings]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PROTOCOLS_CATALOG_KEY, JSON.stringify(protocols));
+      localStorage.setItem(CATALOG_MIGRATION_V3_KEY, '1');
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [protocols]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(HANDPIECES_CATALOG_KEY, JSON.stringify(handpieces));
+      localStorage.setItem(CATALOG_MIGRATION_V3_KEY, '1');
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [handpieces]);
+
+  const handleUpdateSettings = (patch: Partial<LaserSettings>) => {
+    if (typeof patch.timerSec === 'number') {
+      timerFloatRef.current = patch.timerSec;
+    }
+    setSettings((prev) => ({ ...prev, ...patch }));
+  };
+
+  const handleSwitchWavelength = (wavelength: Wavelength) => {
+    if (settings.wavelength === wavelength) return;
+    const validModes = wavelength === 'Er:YAG' ? ER_YAG_MODES : ND_YAG_MODES;
+    const nextMode = validModes.includes(settings.pulseMode)
+      ? settings.pulseMode
+      : validModes[0];
+    const nextDual = nextMode === 'SWEEPS' || nextMode === 'R-SWEEPS';
+    const allowedIds = activeProtocol.allowedHandpieceIds;
+    const nextHandpiece =
+      (allowedIds && allowedIds.length > 0
+        ? handpieces.find(
+            (hp) => hp.wavelength === wavelength && allowedIds.includes(hp.id)
+          )
+        : undefined) ?? handpieces.find((hp) => hp.wavelength === wavelength);
+    const nextEnergy =
+      wavelength === 'Nd:YAG' ? Math.min(300, settings.energyMj) : Math.min(700, settings.energyMj);
+    const nextFreq =
+      wavelength === 'Er:YAG' ? Math.min(50, settings.frequencyHz) : settings.frequencyHz;
+
+    setSettings((prev) => {
+      const baseNext: LaserSettings = {
+        ...prev,
+        wavelength,
+        pulseMode: nextMode,
+        dualPulse: nextDual || undefined,
+        energyMj: nextEnergy,
+        maxEnergyMj: wavelength === 'Nd:YAG' ? 300 : 700,
+        scaleMaxEnergyMj: wavelength === 'Nd:YAG' ? 300 : 700,
+        frequencyHz: nextFreq,
+        maxFrequencyHz: wavelength === 'Nd:YAG' ? 100 : 50,
+        waterLevel: wavelength === 'Nd:YAG' ? 0 : prev.waterLevel,
+        airLevel: wavelength === 'Nd:YAG' ? 0 : prev.airLevel,
+        airEnabled: wavelength === 'Nd:YAG' ? false : prev.airEnabled,
+        waterEnabled: wavelength === 'Nd:YAG' ? false : prev.waterEnabled,
+        fluenceJcm2: undefined,
+        irradianceWcm2: undefined,
+        spotDiameterMm: undefined,
+      };
+      if (nextHandpiece) {
+        return applyHandpieceToSettings(
+          baseNext,
+          nextHandpiece,
+          nextHandpiece.defaultMetric
+            ? undefined
+            : prev.centerDialMetric === 'mW'
+            ? 'mW'
+            : 'mJ'
+        );
+      }
+      return syncSettingsPowerAndEnergy(baseNext);
+    });
+  };
+
+  const handleSelectProtocol = (protocol: LaserProtocol) => {
+    setActiveProtocol(protocol);
+    setActiveStepNumber(1);
+    const initialSettings = protocol.steps?.[0]?.settings ?? protocol.settings;
+    timerFloatRef.current = initialSettings.timerSec ?? 60;
+    pulseAccumulatorRef.current = 0;
+    setSettings({ ...initialSettings });
+    setSystemState('STANDBY');
+  };
+
+  const handleSwitchStep = (stepNumber: number) => {
+    setActiveStepNumber(stepNumber);
+    pulseAccumulatorRef.current = 0;
+    const targetStep = activeProtocol.steps?.find((s) => s.stepNumber === stepNumber);
+    const nextSettings = targetStep
+      ? targetStep.settings
+      : stepNumber === 2 && activeProtocol.twinLightSecondStep
+      ? activeProtocol.twinLightSecondStep.settings
+      : activeProtocol.settings;
+    timerFloatRef.current = nextSettings.timerSec ?? 60;
+    setSettings({ ...nextSettings });
+  };
+
+  const stopFootswitch = () => {
+    footswitchActiveRef.current = false;
+    if (footswitchRafRef.current !== null) {
+      window.cancelAnimationFrame(footswitchRafRef.current);
+      footswitchRafRef.current = null;
+    }
+    setIsFiring(false);
+  };
+
+  const playLaserBeep = (wavelength: Wavelength, isTimerComplete = false) => {
+    try {
+      const volPct = systemSettingsRef.current.soundVolume ?? 30;
+      if (volPct <= 0) return;
+      const gainScale = Math.max(0.01, (volPct / 100) * 0.4);
+
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!audioCtxRef.current) {
+        audioCtxRef.current = new AudioCtx();
+      }
+      const ctx = audioCtxRef.current;
+      if (ctx.state === 'suspended') {
+        void ctx.resume();
+      }
+
+      const now = ctx.currentTime;
+      const baseHz = wavelength === 'Er:YAG' ? 1850 : 1650;
+
+      if (isTimerComplete) {
+        // Two-tone completion chime when countdown reaches 0 s
+        const osc1 = ctx.createOscillator();
+        const gain1 = ctx.createGain();
+        osc1.type = 'sine';
+        osc1.frequency.setValueAtTime(baseHz, now);
+        osc1.frequency.setValueAtTime(baseHz * 0.72, now + 0.09);
+        gain1.gain.setValueAtTime(0.0001, now);
+        gain1.gain.linearRampToValueAtTime(gainScale * 1.15, now + 0.005);
+        gain1.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+        osc1.connect(gain1);
+        gain1.connect(ctx.destination);
+        osc1.start(now);
+        osc1.stop(now + 0.25);
+        return;
+      }
+
+      // Crisp 1-second reminder beep while laser is being triggered
+      const duration = 0.075;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(baseHz, now);
+
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(gainScale, now + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + duration + 0.005);
+    } catch {
+      // Ignore Web Audio errors if audio device is unavailable
+    }
+  };
+
+  useEffect(() => {
+    if (systemState !== 'READY') {
+      stopFootswitch();
+    }
+  }, [systemState]);
+
+  useEffect(() => {
+    const handleBlur = () => stopFootswitch();
+    window.addEventListener('blur', handleBlur);
+    return () => {
+      window.removeEventListener('blur', handleBlur);
+      stopFootswitch();
+      if (audioCtxRef.current) {
+        void audioCtxRef.current.close().catch(() => {});
+        audioCtxRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleToggleSystemState = () => {
+    setSystemState((prev) => (prev === 'STANDBY' ? 'READY' : 'STANDBY'));
+  };
+
+  const handleFootswitchChange = (pressed: boolean) => {
+    if (!pressed || systemStateRef.current !== 'READY') {
+      stopFootswitch();
+      return;
+    }
+
+    const initial = settingsRef.current;
+    const initialTimerEnabled = initial.timerEnabled !== false;
+    if (initialTimerEnabled && initial.timerSec <= 0) {
+      stopFootswitch();
+      return;
+    }
+    if (footswitchActiveRef.current) return;
+
+    // Sync float countdown if timerSec was changed externally
+    if (Math.ceil(timerFloatRef.current) !== initial.timerSec) {
+      timerFloatRef.current = initial.timerSec;
+    }
+
+    footswitchActiveRef.current = true;
+    setIsFiring(true);
+
+    // 1-second reminder beep immediately upon pressing footswitch
+    playLaserBeep(initial.wavelength);
+
+    let lastTick = performance.now();
+    let lastBeepAt = lastTick;
+    let lastReportedSec = initial.timerSec;
+
+    const step = (now: number) => {
+      if (!footswitchActiveRef.current || systemStateRef.current !== 'READY') {
+        stopFootswitch();
+        return;
+      }
+
+      const dtSec = Math.min(0.25, Math.max(0, (now - lastTick) / 1000));
+      lastTick = now;
+
+      const cur = settingsRef.current;
+      const timerActive = cur.timerEnabled !== false;
+
+      if (timerActive && timerFloatRef.current <= 0) {
+        stopFootswitch();
+        return;
+      }
+
+      const activeDtSec = timerActive
+        ? Math.min(dtSec, timerFloatRef.current)
+        : dtSec;
+
+      const freq = Math.max(1, cur.frequencyHz);
+      const energyMultiplier = cur.dualPulse ? 2 : 1;
+
+      pulseAccumulatorRef.current += activeDtSec * freq;
+      const pulsesDue = Math.floor(pulseAccumulatorRef.current + 1e-9);
+      if (pulsesDue > 0) {
+        pulseAccumulatorRef.current = Math.max(
+          0,
+          pulseAccumulatorRef.current - pulsesDue
+        );
+        const deltaJ = (cur.energyMj / 1000) * energyMultiplier * pulsesDue;
+        setCumulativeEnergyJ((prev) => Number((prev + deltaJ).toFixed(4)));
+        setPulseCount((prev) => prev + pulsesDue);
+      }
+
+      if (timerActive) {
+        timerFloatRef.current = Math.max(0, timerFloatRef.current - activeDtSec);
+        if (timerFloatRef.current <= 1e-6) {
+          timerFloatRef.current = 0;
+        }
+        const nextWholeSec = Math.ceil(timerFloatRef.current);
+        if (nextWholeSec !== lastReportedSec) {
+          lastReportedSec = nextWholeSec;
+          setSettings((prev) => ({ ...prev, timerSec: nextWholeSec }));
+        }
+        if (timerFloatRef.current <= 0) {
+          playLaserBeep(cur.wavelength, true);
+          stopFootswitch();
+          return;
+        }
+      }
+
+      // 1-second reminder beep while laser is actively triggering
+      if (now - lastBeepAt >= 1000) {
+        lastBeepAt = now;
+        playLaserBeep(cur.wavelength);
+      }
+
+      footswitchRafRef.current = window.requestAnimationFrame(step);
+    };
+
+    footswitchRafRef.current = window.requestAnimationFrame(step);
+  };
+
+  const handleResetCounter = () => {
+    pulseAccumulatorRef.current = 0;
+    setCumulativeEnergyJ(0);
+    setPulseCount(0);
+  };
+
+  const handleSaveCustomPreset = (
+    name: string,
+    indication: string,
+    note: string
+  ) => {
+    const newPreset: LaserProtocol = {
+      id: `custom-${Date.now()}`,
+      name,
+      category: 'CUSTOM',
+      indication,
+      clinicalNote: note,
+      settings: { ...settings },
+      isCustom: true,
+    };
+    setProtocols((prev) => [newPreset, ...prev]);
+    setActiveProtocol(newPreset);
+  };
+
+  const handleSaveProtocol = (protocol: LaserProtocol, isNew: boolean) => {
+    if (isNew) {
+      setProtocols((prev) => [...prev, protocol]);
+      handleSelectProtocol(protocol);
+      return;
+    }
+    setProtocols((prev) =>
+      prev.map((p) => (p.id === protocol.id ? protocol : p))
+    );
+    if (activeProtocol.id === protocol.id) {
+      handleSelectProtocol(protocol);
+    }
+  };
+
+  const handleDeleteProtocol = (id: string) => {
+    setProtocols((prev) => {
+      const remaining = prev.filter((p) => p.id !== id);
+      if (activeProtocol.id === id && remaining.length > 0) {
+        const nextProto = remaining[0];
+        setActiveProtocol(nextProto);
+        setActiveStepNumber(1);
+        const init = nextProto.steps?.[0]?.settings ?? nextProto.settings;
+        timerFloatRef.current = init.timerSec ?? 60;
+        pulseAccumulatorRef.current = 0;
+        setSettings({ ...init });
+        setSystemState('STANDBY');
+      }
+      return remaining;
+    });
+  };
+
+  const handleResetCatalog = () => {
+    const fresh = [...BUILT_IN_PROTOCOLS];
+    setProtocols(fresh);
+    const preferred =
+      fresh.find((p) => p.id === activeProtocol.id) ||
+      fresh.find((p) => p.id === 'cons-prep-dentin-caries') ||
+      fresh[0];
+    if (preferred) {
+      handleSelectProtocol(preferred);
+    }
+  };
+
+  const handleDeleteCustomPreset = (id: string) => {
+    handleDeleteProtocol(id);
+  };
+
+  const handleSaveHandpiece = (handpiece: HandpieceSpec, isNew: boolean) => {
+    if (isNew) {
+      setHandpieces((prev) => [...prev, handpiece]);
+      return;
+    }
+    const previousHp = handpieces.find((hp) => hp.id === handpiece.id);
+    const metricChanged = previousHp?.defaultMetric !== handpiece.defaultMetric;
+    setHandpieces((prev) =>
+      prev.map((hp) => (hp.id === handpiece.id ? handpiece : hp))
+    );
+    const syncWithHandpiece = (s: LaserSettings): LaserSettings => {
+      const updatedTip =
+        handpiece.type === 'Fiber-tip'
+          ? Math.round(handpiece.spotDiameterMm * 1000)
+          : undefined;
+      const base = { ...s, tipDiameterUm: updatedTip };
+      return metricChanged && handpiece.defaultMetric
+        ? applyHandpieceToSettings(base, handpiece, handpiece.defaultMetric)
+        : syncSettingsPowerAndEnergy(base, handpiece);
+    };
+    setProtocols((prev) =>
+      prev.map((p) => {
+        const updatedSettings =
+          p.settings.handpieceId === handpiece.id
+            ? syncWithHandpiece(p.settings)
+            : p.settings;
+        const updatedSteps = p.steps?.map((st) =>
+          st.settings.handpieceId === handpiece.id
+            ? { ...st, settings: syncWithHandpiece(st.settings) }
+            : st
+        );
+        return {
+          ...p,
+          settings: updatedSettings,
+          steps: updatedSteps,
+        };
+      })
+    );
+    if (settings.handpieceId === handpiece.id) {
+      setSettings((prev) => syncWithHandpiece(prev));
+    }
+  };
+
+  const handleDeleteHandpiece = (id: string) => {
+    const deleted = handpieces.find((hp) => hp.id === id);
+    const remaining = handpieces.filter((hp) => hp.id !== id);
+    if (remaining.length === 0) return;
+
+    const fallbackFor = (wl: Wavelength) =>
+      remaining.find((hp) => hp.wavelength === wl) ?? remaining[0];
+
+    setHandpieces(remaining);
+
+    setProtocols((prev) =>
+      prev.map((p) => {
+        const hasAllowed = Array.isArray(p.allowedHandpieceIds);
+        const filteredAllowed = hasAllowed
+          ? p.allowedHandpieceIds!.filter((hpId) => hpId !== id)
+          : undefined;
+        const needsDefaultReplacement = p.settings.handpieceId === id;
+        const anyStepNeedsReplacement = p.steps?.some((st) => st.settings.handpieceId === id);
+        if (
+          !needsDefaultReplacement &&
+          !anyStepNeedsReplacement &&
+          (!hasAllowed || filteredAllowed!.length === p.allowedHandpieceIds!.length)
+        ) {
+          return p;
+        }
+        const fb =
+          (filteredAllowed && filteredAllowed.length > 0
+            ? remaining.find((hp) => filteredAllowed.includes(hp.id))
+            : undefined) ?? fallbackFor(p.settings.wavelength);
+        const nextHandpieceId = needsDefaultReplacement ? fb.id : p.settings.handpieceId;
+        const nextAllowed = hasAllowed
+          ? filteredAllowed!.length > 0
+            ? filteredAllowed!.includes(nextHandpieceId)
+              ? filteredAllowed!
+              : [nextHandpieceId, ...filteredAllowed!]
+            : [nextHandpieceId]
+          : undefined;
+        return {
+          ...p,
+          allowedHandpieceIds: nextAllowed,
+          settings: needsDefaultReplacement
+            ? applyHandpieceToSettings(
+                {
+                  ...p.settings,
+                  handpieceId: fb.id,
+                },
+                fb
+              )
+            : p.settings,
+          steps: p.steps?.map((st) => {
+            if (st.settings.handpieceId !== id) return st;
+            const stepFb = fallbackFor(st.settings.wavelength);
+            return {
+              ...st,
+              settings: applyHandpieceToSettings(
+                { ...st.settings, handpieceId: stepFb.id },
+                stepFb
+              ),
+            };
+          }),
+        };
+      })
+    );
+
+    if (settings.handpieceId === id) {
+      const fb = fallbackFor(deleted?.wavelength ?? settings.wavelength);
+      setSettings((prev) => applyHandpieceToSettings(prev, fb));
+    }
+  };
+
+  const handleResetHandpieces = () => {
+    setHandpieces([...HANDPIECES]);
+  };
+
+  const handleQuickCapture = async () => {
+    setQuickCapturing(true);
+    try {
+      const isModified = areSettingsModified(
+        settings,
+        getProtocolStepSettings(activeProtocol, activeStepNumber)
+      );
+      const dataUrl = await renderTeachingScreenshotPng({
+        title: activeProtocol.name,
+        presenter: 'Dr. Marcos Borges',
+        courseName: 'Fotona LightWalker Clinical Training',
+        clinicalNotes: activeProtocol.clinicalNote,
+        layout: 'annotated-slide',
+        settings,
+        protocolName: activeProtocol.name,
+        protocolCategory: activeProtocol.category,
+        isModified,
+        pinnedReference,
+        guiAssets,
+        handpieces,
+      });
+
+      const slide: TeachingSlide = {
+        id: `slide-${Date.now()}`,
+        title: activeProtocol.name,
+        presenter: 'Dr. Marcos Borges',
+        courseName: 'Fotona LightWalker Clinical Training',
+        clinicalNotes: activeProtocol.clinicalNote,
+        layout: 'annotated-slide',
+        settings: { ...settings },
+        protocolName: activeProtocol.name,
+        protocolCategory: activeProtocol.category,
+        createdAt: new Date().toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+        dataUrl,
+      };
+      setSlides((prev) => [slide, ...prev]);
+      setRightTab('studio');
+
+      const link = document.createElement('a');
+      link.href = dataUrl;
+      link.download = `${activeProtocol.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')}.png`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } finally {
+      setQuickCapturing(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+      {/* Strict 3-Zone Top Bar Contract */}
+      <header className="bg-white border-b border-slate-200 px-6 py-3.5">
+        <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-8">
+          <a
+            href="#console"
+            onClick={(e) => {
+              e.preventDefault();
+              consoleSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
+            }}
+            className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
+          >
+            LightWalker Studio
+          </a>
+
+          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
+            <button
+              type="button"
+              onClick={() =>
+                consoleSectionRef.current?.scrollIntoView({ behavior: 'smooth' })
+              }
+              className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
+            >
+              Console
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRightTab('drive');
+                companionSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
+              }}
+              className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
+            >
+              Drive Library
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRightTab('studio');
+                companionSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
+              }}
+              className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
+            >
+              Teaching Deck
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCompareBanner((prev) => !prev)}
+              className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
+            >
+              {pinnedReference ? 'Toggle Reference' : 'Reference View'}
+            </button>
+          </nav>
+
+          <div className="flex items-center shrink-0">
+            <button
+              type="button"
+              disabled={quickCapturing}
+              onClick={handleQuickCapture}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              <span>{quickCapturing ? 'Capturing...' : 'Capture Slide PNG'}</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Split Workspace */}
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left / Main Stage: Pinned Reference + LightWalker Console */}
+          <div
+            id="console"
+            ref={consoleSectionRef}
+            className="lg:col-span-8 flex flex-col gap-4"
+          >
+            {/* Optional Pinned Drive Screenshot Side-by-Side Reference */}
+            {pinnedReference && showCompareBanner && (
+              <div className="bg-white border border-slate-200 rounded-xl p-3.5">
+                <div className="flex items-center justify-between gap-3 mb-2.5">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <PanelRight className="w-4 h-4 text-sky-600 shrink-0" />
+                    <span className="text-xs font-semibold text-slate-900 truncate">
+                      Pinned Drive Reference · {pinnedReference.name}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPinnedReference(null)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-md whitespace-nowrap"
+                  >
+                    <PinOff className="w-3.5 h-3.5" />
+                    <span>Unpin</span>
+                  </button>
+                </div>
+                {pinnedReference.blobUrl ? (
+                  <img
+                    src={pinnedReference.blobUrl}
+                    alt={pinnedReference.name}
+                    referrerPolicy="no-referrer"
+                    className="w-full max-h-[260px] object-contain bg-slate-950 rounded-lg border border-slate-200"
+                  />
+                ) : (
+                  <div className="py-10 text-center text-xs text-slate-500 bg-slate-100 rounded-lg">
+                    Preview loading or unavailable.
+                  </div>
+                )}
+              </div>
+            )}
+
+            <LightWalkerConsole
+              settings={settings}
+              activeProtocol={activeProtocol}
+              activeStepNumber={activeStepNumber}
+              allProtocols={allProtocols}
+              handpieces={handpieces}
+              systemState={systemState}
+              cumulativeEnergyJ={cumulativeEnergyJ}
+              pulseCount={pulseCount}
+              isFiring={isFiring}
+              guiAssets={guiAssets}
+              systemSettings={systemSettings}
+              onUpdateSystemSettings={(patch) =>
+                setSystemSettings((prev) => ({ ...prev, ...patch }))
+              }
+              onUpdateSettings={handleUpdateSettings}
+              onSwitchWavelength={handleSwitchWavelength}
+              onSelectProtocol={handleSelectProtocol}
+              onSwitchStep={handleSwitchStep}
+              onToggleSystemState={handleToggleSystemState}
+              onFootswitchChange={handleFootswitchChange}
+              onResetCounter={handleResetCounter}
+              onSaveCustomPreset={handleSaveCustomPreset}
+              onDeleteCustomPreset={handleDeleteCustomPreset}
+            />
+          </div>
+
+          {/* Right Companion Panel: Teaching Studio, Drive Library, and GUI Assets */}
+          <aside
+            ref={companionSectionRef}
+            className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-4 flex flex-col gap-4"
+          >
+            <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg">
+              <button
+                type="button"
+                onClick={() => setRightTab('studio')}
+                className={`px-2 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  rightTab === 'studio'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Teaching
+              </button>
+              <button
+                type="button"
+                onClick={() => setRightTab('drive')}
+                className={`px-2 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  rightTab === 'drive'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Drive Files
+              </button>
+              <button
+                type="button"
+                onClick={() => setRightTab('admin')}
+                className={`px-2 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  rightTab === 'admin'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Admin
+              </button>
+            </div>
+
+            {rightTab === 'studio' ? (
+              <TeachingStudioPanel
+                settings={settings}
+                activeProtocol={activeProtocol}
+                activeStepNumber={activeStepNumber}
+                handpieces={handpieces}
+                pinnedReference={pinnedReference}
+                guiAssets={guiAssets}
+                slides={slides}
+                onAddSlide={(slide) => setSlides((prev) => [slide, ...prev])}
+                onRemoveSlide={(id) =>
+                  setSlides((prev) => prev.filter((s) => s.id !== id))
+                }
+              />
+            ) : rightTab === 'admin' ? (
+              <div className="flex flex-col gap-3">
+                <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-md">
+                  <button
+                    type="button"
+                    onClick={() => setAdminSubTab('procedures')}
+                    className={`px-2 py-1 text-[11px] font-semibold rounded transition-colors whitespace-nowrap ${
+                      adminSubTab === 'procedures'
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Procedures
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAdminSubTab('handpieces')}
+                    className={`px-2 py-1 text-[11px] font-semibold rounded transition-colors whitespace-nowrap ${
+                      adminSubTab === 'handpieces'
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Handpieces
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAdminSubTab('assets')}
+                    className={`px-2 py-1 text-[11px] font-semibold rounded transition-colors whitespace-nowrap ${
+                      adminSubTab === 'assets'
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    GUI Assets
+                  </button>
+                </div>
+
+                {adminSubTab === 'procedures' ? (
+                  <ProcedureAdminPanel
+                    protocols={protocols}
+                    handpieces={handpieces}
+                    activeProtocol={activeProtocol}
+                    currentSettings={settings}
+                    onSelectProtocol={handleSelectProtocol}
+                    onSaveProtocol={handleSaveProtocol}
+                    onDeleteProtocol={handleDeleteProtocol}
+                    onResetCatalog={handleResetCatalog}
+                  />
+                ) : adminSubTab === 'handpieces' ? (
+                  <HandpieceAdminPanel
+                    handpieces={handpieces}
+                    activeHandpieceId={settings.handpieceId}
+                    onSaveHandpiece={handleSaveHandpiece}
+                    onDeleteHandpiece={handleDeleteHandpiece}
+                    onResetHandpieces={handleResetHandpieces}
+                  />
+                ) : (
+                  <GuiAssetsPanel
+                    assets={guiAssets}
+                    onChangeAssets={(next) => {
+                      setGuiAssets(next);
+                      saveGuiAssets(next);
+                    }}
+                  />
+                )}
+              </div>
+            ) : (
+              <DriveReferencePanel
+                currentSettings={settings}
+                currentProtocolName={activeProtocol.name}
+                pinnedFile={pinnedReference}
+                onPinFile={(file) => {
+                  setPinnedReference(file);
+                  if (file) setShowCompareBanner(true);
+                }}
+                onApplySettings={(patch, label, notes) => {
+                  const nextWavelength = patch.wavelength ?? settings.wavelength;
+                  const nextEnergy = patch.energyMj ?? settings.energyMj;
+                  const nextFreq = patch.frequencyHz ?? settings.frequencyHz;
+                  const validModes =
+                    nextWavelength === 'Er:YAG' ? ER_YAG_MODES : ND_YAG_MODES;
+                  const nextMode =
+                    patch.pulseMode && validModes.includes(patch.pulseMode)
+                      ? patch.pulseMode
+                      : validModes.includes(settings.pulseMode)
+                      ? settings.pulseMode
+                      : validModes[0];
+                  const nextDual =
+                    patch.dualPulse ??
+                    (nextMode === 'SWEEPS' || nextMode === 'R-SWEEPS');
+
+                  const baseMerged: LaserSettings = {
+                    ...settings,
+                    ...patch,
+                    wavelength: nextWavelength,
+                    pulseMode: nextMode,
+                    dualPulse: nextDual || undefined,
+                    energyMj: nextEnergy,
+                    frequencyHz: nextFreq,
+                  };
+                  const targetHp = handpieces.find(
+                    (hp) => hp.id === baseMerged.handpieceId
+                  );
+                  const merged = targetHp && patch.handpieceId
+                    ? applyHandpieceToSettings(baseMerged, targetHp)
+                    : syncSettingsPowerAndEnergy(baseMerged, targetHp);
+                  setSettings(merged);
+                  if (label) {
+                    setActiveProtocol({
+                      id: `drive-applied-${Date.now()}`,
+                      name: label,
+                      category: 'CUSTOM',
+                      indication: 'Loaded from Google Drive Reference',
+                      clinicalNote:
+                        notes ||
+                        'Parameters applied from linked Drive reference screenshot.',
+                      settings: merged,
+                    });
+                  }
+                }}
+              />
+            )}
+          </aside>
+        </div>
+      </main>
+
+      <footer className="border-t border-slate-200 bg-white px-6 py-3 mt-4">
+        <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+          <span>
+            LightWalker Studio — Dental Laser Training & Parameter Simulator
+          </span>
+          <span>
+            Educational simulation only; always verify parameters on the clinical laser system.
+          </span>
+        </div>
+      </footer>
+    </div>
+  );
+}

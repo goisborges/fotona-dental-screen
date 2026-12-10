@@ -1,0 +1,8 @@
+{
+  "name": "LightWalker Studio — Dental Laser Simulator & Teaching Deck",
+  "description": "Interactive Fotona LightWalker Er:YAG & Nd:YAG dental laser software simulator with live TeGI tissue-effect visualization, Google Drive screenshot reference library, and teaching slide PNG export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
