@@ -211,3 +211,25 @@ export interface SystemSettings {
   sleepTimeout: string; // e.g. '---' or '15:00'
 }
 
+export type LaserModelId = 'skypulse' | 'lightwalker-ii' | 'lightwalker-max';
+
+export interface LaserModelProfile {
+  id: LaserModelId;
+  name: string;
+  screenTitle: string;
+  bezelTitle: string;
+  subtitle: string;
+  description: string;
+  wavelengths: Wavelength[];
+  erPulseModes: PulseMode[];
+  ndPulseModes: PulseMode[];
+  maxPowerErW: number;
+  maxPowerNdW: number;
+  maxEnergyErMj: number;
+  maxEnergyNdMj: number;
+  maxFrequencyErHz: number;
+  maxFrequencyNdHz: number;
+  compatibleHandpieceIds: string[];
+  categories: ProtocolCategory[];
+}
+

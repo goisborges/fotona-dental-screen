@@ -1,10 +1,15 @@
 import React, { useRef, useState } from 'react';
 import { ChevronRight, Lock, Unlock } from 'lucide-react';
-import { SystemSettings, SystemSettingsTab } from '../types/laser';
+import {
+  LaserModelProfile,
+  SystemSettings,
+  SystemSettingsTab,
+} from '../types/laser';
 
 interface SystemSettingsOverlayProps {
   isOpen: boolean;
   dragProgressPx: number | null;
+  activeModelProfile: LaserModelProfile;
   systemSettings: SystemSettings;
   onUpdateSystemSettings: (patch: Partial<SystemSettings>) => void;
   onClose: () => void;
@@ -220,6 +225,7 @@ function fromHtmlDateValue(iso: string): string {
 export const SystemSettingsOverlay: React.FC<SystemSettingsOverlayProps> = ({
   isOpen,
   dragProgressPx,
+  activeModelProfile,
   systemSettings,
   onUpdateSystemSettings,
   onClose,
@@ -484,7 +490,7 @@ export const SystemSettingsOverlay: React.FC<SystemSettingsOverlayProps> = ({
                   />
                 </div>
 
-                {/* Row 5: SkyPulse Presentation Video */}
+                {/* Row 5: System Presentation Video */}
                 <button
                   type="button"
                   onClick={() =>
@@ -498,7 +504,7 @@ export const SystemSettingsOverlay: React.FC<SystemSettingsOverlayProps> = ({
                   className="w-full h-[54px] border-b border-[#C5CCD3] pl-6 pr-5 flex items-center justify-between hover:bg-[#ECEFF2]/70 transition-colors"
                 >
                   <span className="text-[18px] font-normal text-[#374151]">
-                    SkyPulse Presentation Video
+                    {activeModelProfile.name} Presentation Video
                   </span>
                   <div className="flex items-center gap-3.5">
                     <span className="text-[17.5px] text-[#43688E]">
@@ -511,7 +517,7 @@ export const SystemSettingsOverlay: React.FC<SystemSettingsOverlayProps> = ({
                   </div>
                 </button>
 
-                {/* Row 6: SkyPulse Tutorial */}
+                {/* Row 6: System Tutorial */}
                 <button
                   type="button"
                   onClick={() =>
@@ -525,7 +531,7 @@ export const SystemSettingsOverlay: React.FC<SystemSettingsOverlayProps> = ({
                   className="w-full h-[54px] border-b border-[#C5CCD3] pl-6 pr-5 flex items-center justify-between hover:bg-[#ECEFF2]/70 transition-colors"
                 >
                   <span className="text-[18px] font-normal text-[#374151]">
-                    SkyPulse Tutorial
+                    {activeModelProfile.name} Tutorial
                   </span>
                   <div className="flex items-center gap-3.5">
                     <span className="text-[17.5px] text-[#43688E]">
@@ -538,16 +544,16 @@ export const SystemSettingsOverlay: React.FC<SystemSettingsOverlayProps> = ({
                   </div>
                 </button>
 
-                {/* Row 7: SkyPulse Welcome Screen */}
+                {/* Row 7: System Welcome Screen */}
                 <div className="h-[54px] border-b border-[#C5CCD3] pl-6 pr-6 flex items-center justify-between">
                   <span className="text-[18px] font-normal text-[#374151]">
-                    SkyPulse Welcome Screen
+                    {activeModelProfile.name} Welcome Screen
                   </span>
                   <button
                     type="button"
                     role="switch"
                     aria-checked={systemSettings.welcomeScreen}
-                    aria-label="Toggle SkyPulse Welcome Screen"
+                    aria-label={`Toggle ${activeModelProfile.name} Welcome Screen`}
                     onClick={() =>
                       onUpdateSystemSettings({
                         welcomeScreen: !systemSettings.welcomeScreen,
@@ -836,12 +842,24 @@ export const SystemSettingsOverlay: React.FC<SystemSettingsOverlayProps> = ({
               <div>
                 <div className="h-[54px] border-b border-[#C5CCD3] pl-6 pr-6 flex items-center justify-between">
                   <span className="text-[18px] text-[#374151]">System Model</span>
-                  <span className="text-[17.5px] text-[#43688E]">Fotona LightWalker II</span>
+                  <span className="text-[17.5px] text-[#43688E]">
+                    Fotona {activeModelProfile.name}
+                  </span>
                 </div>
                 <div className="h-[54px] border-b border-[#C5CCD3] pl-6 pr-6 flex items-center justify-between">
                   <span className="text-[18px] text-[#374151]">Laser Wavelengths</span>
                   <span className="text-[17.5px] font-screen-tabular text-[#43688E]">
-                    Er:YAG 2940 nm / Nd:YAG 1064 nm
+                    {activeModelProfile.wavelengths.includes('Nd:YAG')
+                      ? 'Er:YAG 2940 nm / Nd:YAG 1064 nm'
+                      : 'Er:YAG 2940 nm'}
+                  </span>
+                </div>
+                <div className="h-[54px] border-b border-[#C5CCD3] pl-6 pr-6 flex items-center justify-between">
+                  <span className="text-[18px] text-[#374151]">Max Output Power</span>
+                  <span className="text-[17.5px] font-screen-tabular text-[#43688E]">
+                    {activeModelProfile.wavelengths.includes('Nd:YAG')
+                      ? `${activeModelProfile.maxPowerErW} W Er / ${activeModelProfile.maxPowerNdW} W Nd`
+                      : `${activeModelProfile.maxPowerErW} W Er:YAG`}
                   </span>
                 </div>
                 <div className="h-[54px] border-b border-[#C5CCD3] pl-6 pr-6 flex items-center justify-between">

@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BUILT_IN_PROTOCOLS,
   ER_YAG_MODES,
-  HANDPIECES,
   ND_YAG_MODES,
   applyHandpieceToSettings,
   areSettingsModified,
@@ -12,18 +11,32 @@ import {
 import {
   DriveImageFile,
   HandpieceSpec,
+  LaserModelId,
   LaserProtocol,
   LaserSettings,
   SystemSettings,
   TeachingSlide,
   Wavelength,
 } from './types/laser';
+import {
+  LASER_MODEL_LIST,
+  LASER_MODEL_PROFILES,
+  clampSettingsToModel,
+  getDefaultHandpiecesForModel,
+  getDefaultProtocolsForModel,
+  getModelStorageKeys,
+  isValidLaserModelId,
+} from './data/laserModels';
 import { LightWalkerConsole } from './components/LightWalkerConsole';
 import { DriveReferencePanel } from './components/DriveReferencePanel';
 import { TeachingStudioPanel } from './components/TeachingStudioPanel';
 import { GuiAssetsPanel } from './components/GuiAssetsPanel';
 import { ProcedureAdminPanel } from './components/ProcedureAdminPanel';
 import { HandpieceAdminPanel } from './components/HandpieceAdminPanel';
+import {
+  ModelSummaryInfo,
+  SystemPickerModal,
+} from './components/SystemPickerModal';
 import {
   GuiAssetOverrides,
   loadGuiAssets,
@@ -32,6 +45,7 @@ import {
 import { renderTeachingScreenshotPng } from './utils/exportScreenshot';
 import { Camera, PanelRight, PinOff } from 'lucide-react';
 
+const ACTIVE_MODEL_KEY = 'lightwalker_active_model_v1';
 const CUSTOM_PRESETS_KEY = 'lightwalker_custom_presets_v1';
 const PROTOCOLS_CATALOG_KEY = 'lightwalker_protocols_catalog_v1';
 const HANDPIECES_CATALOG_KEY = 'lightwalker_handpieces_catalog_v1';
@@ -90,24 +104,40 @@ function loadSystemSettings(): SystemSettings {
   }
 }
 
-const BUILT_IN_HP_MAP = new Map(HANDPIECES.map((hp) => [hp.id, hp]));
-const BUILT_IN_PROTOCOL_MAP = new Map(BUILT_IN_PROTOCOLS.map((p) => [p.id, p]));
-
-function loadMigratedHandpieces(): HandpieceSpec[] {
+function loadSavedModelId(): LaserModelId | null {
   try {
-    const savedHp = localStorage.getItem(HANDPIECES_CATALOG_KEY);
-    if (!savedHp) return [...HANDPIECES];
-    const parsed = JSON.parse(savedHp) as HandpieceSpec[];
-    if (!Array.isArray(parsed) || parsed.length === 0) return [...HANDPIECES];
+    const raw = localStorage.getItem(ACTIVE_MODEL_KEY);
+    return isValidLaserModelId(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
 
-    const alreadyMigratedV3 = localStorage.getItem(CATALOG_MIGRATION_V3_KEY) === '1';
-    if (!alreadyMigratedV3) {
-      const customHps = parsed.filter((hp) => !BUILT_IN_HP_MAP.has(hp.id));
-      return [...HANDPIECES.map((hp) => ({ ...hp })), ...customHps];
+function loadModelHandpieces(modelId: LaserModelId): HandpieceSpec[] {
+  const defaults = getDefaultHandpiecesForModel(modelId);
+  const defaultMap = new Map(defaults.map((hp) => [hp.id, hp]));
+  const keys = getModelStorageKeys(modelId);
+
+  try {
+    let savedHp = localStorage.getItem(keys.handpieces);
+    if (!savedHp && modelId === 'lightwalker-ii') {
+      savedHp = localStorage.getItem(HANDPIECES_CATALOG_KEY);
+    }
+    if (!savedHp) return defaults;
+
+    const parsed = JSON.parse(savedHp) as HandpieceSpec[];
+    if (!Array.isArray(parsed) || parsed.length === 0) return defaults;
+
+    if (modelId === 'lightwalker-ii') {
+      const alreadyMigratedV3 = localStorage.getItem(CATALOG_MIGRATION_V3_KEY) === '1';
+      if (!alreadyMigratedV3) {
+        const customHps = parsed.filter((hp) => !defaultMap.has(hp.id));
+        return [...defaults, ...customHps];
+      }
     }
 
     return parsed.map((hp) => {
-      const builtIn = BUILT_IN_HP_MAP.get(hp.id);
+      const builtIn = defaultMap.get(hp.id);
       if (!builtIn) return hp;
       return {
         ...builtIn,
@@ -117,75 +147,145 @@ function loadMigratedHandpieces(): HandpieceSpec[] {
       };
     });
   } catch {
-    return [...HANDPIECES];
+    return defaults;
   }
 }
 
-function loadMigratedProtocols(currentHandpieces: HandpieceSpec[]): LaserProtocol[] {
+function loadModelProtocols(
+  modelId: LaserModelId,
+  currentHandpieces: HandpieceSpec[]
+): LaserProtocol[] {
+  const profile = LASER_MODEL_PROFILES[modelId];
+  const defaults = getDefaultProtocolsForModel(modelId, currentHandpieces);
+  const defaultMap = new Map(defaults.map((p) => [p.id, p]));
+  const hpMap = new Map(currentHandpieces.map((hp) => [hp.id, hp]));
+  const keys = getModelStorageKeys(modelId);
+
+  const normalizeProto = (p: LaserProtocol): LaserProtocol => ({
+    ...p,
+    settings: clampSettingsToModel(
+      syncSettingsPowerAndEnergy(p.settings, hpMap.get(p.settings.handpieceId)),
+      profile,
+      currentHandpieces
+    ),
+    steps: p.steps?.map((st) => ({
+      ...st,
+      settings: clampSettingsToModel(
+        syncSettingsPowerAndEnergy(
+          st.settings,
+          hpMap.get(st.settings.handpieceId)
+        ),
+        profile,
+        currentHandpieces
+      ),
+    })),
+  });
+
   try {
-    const hpMap = new Map(currentHandpieces.map((hp) => [hp.id, hp]));
-    const savedCatalog = localStorage.getItem(PROTOCOLS_CATALOG_KEY);
+    let savedCatalog = localStorage.getItem(keys.protocols);
+    if (!savedCatalog && modelId === 'lightwalker-ii') {
+      savedCatalog = localStorage.getItem(PROTOCOLS_CATALOG_KEY);
+    }
+
     if (savedCatalog) {
       const parsed = JSON.parse(savedCatalog) as LaserProtocol[];
       if (Array.isArray(parsed) && parsed.length > 0) {
-        const alreadyMigratedV3 = localStorage.getItem(CATALOG_MIGRATION_V3_KEY) === '1';
-        if (!alreadyMigratedV3) {
-          const customOrUserAdded = parsed.filter(
-            (p) => p.isCustom || !BUILT_IN_PROTOCOL_MAP.has(p.id)
-          );
-          return [
-            ...BUILT_IN_PROTOCOLS.map((p) => ({
-              ...p,
-              settings: syncSettingsPowerAndEnergy(p.settings, hpMap.get(p.settings.handpieceId)),
-            })),
-            ...customOrUserAdded.map((p) => ({
-              ...p,
-              settings: syncSettingsPowerAndEnergy(p.settings, hpMap.get(p.settings.handpieceId)),
-            })),
-          ];
+        if (modelId === 'lightwalker-ii') {
+          const alreadyMigratedV3 =
+            localStorage.getItem(CATALOG_MIGRATION_V3_KEY) === '1';
+          if (!alreadyMigratedV3) {
+            const customOrUserAdded = parsed.filter(
+              (p) => p.isCustom || !defaultMap.has(p.id)
+            );
+            return [
+              ...defaults.map(normalizeProto),
+              ...customOrUserAdded.map(normalizeProto),
+            ];
+          }
         }
-
-        return parsed.map((p) => {
-          const hp = hpMap.get(p.settings.handpieceId);
-          return {
-            ...p,
-            settings: syncSettingsPowerAndEnergy(p.settings, hp),
-            steps: p.steps?.map((st) => ({
-              ...st,
-              settings: syncSettingsPowerAndEnergy(
-                st.settings,
-                hpMap.get(st.settings.handpieceId)
-              ),
-            })),
-          };
-        });
+        return parsed.map(normalizeProto);
       }
     }
-    const legacyCustom = localStorage.getItem(CUSTOM_PRESETS_KEY);
-    const customList = legacyCustom
-      ? (JSON.parse(legacyCustom) as LaserProtocol[])
-      : [];
-    return [...BUILT_IN_PROTOCOLS, ...customList];
+
+    if (modelId === 'lightwalker-ii') {
+      const legacyCustom = localStorage.getItem(CUSTOM_PRESETS_KEY);
+      if (legacyCustom) {
+        const customList = JSON.parse(legacyCustom) as LaserProtocol[];
+        if (Array.isArray(customList) && customList.length > 0) {
+          return [...defaults, ...customList.map(normalizeProto)];
+        }
+      }
+    }
+
+    return defaults;
   } catch {
-    return [...BUILT_IN_PROTOCOLS];
+    return defaults;
   }
 }
 
-export default function App() {
-  const [handpieces, setHandpieces] = useState<HandpieceSpec[]>(loadMigratedHandpieces);
-  const [protocols, setProtocols] = useState<LaserProtocol[]>(() =>
-    loadMigratedProtocols(handpieces)
+function getModelSummary(modelId: LaserModelId): ModelSummaryInfo {
+  const keys = getModelStorageKeys(modelId);
+  try {
+    const hasImportMeta = Boolean(localStorage.getItem(keys.importMeta));
+    let raw = localStorage.getItem(keys.protocols);
+    if (!raw && modelId === 'lightwalker-ii') {
+      raw = localStorage.getItem(PROTOCOLS_CATALOG_KEY);
+    }
+    if (raw) {
+      const parsed = JSON.parse(raw) as LaserProtocol[];
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return {
+          protocolCount: parsed.length,
+          hasCustomImport: hasImportMeta,
+        };
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return {
+    protocolCount: getDefaultProtocolsForModel(modelId).length,
+    hasCustomImport: false,
+  };
+}
+
+function pickInitialProtocol(list: LaserProtocol[]): LaserProtocol {
+  return (
+    list.find((p) => p.id === 'cons-prep-dentin-caries') ||
+    list[0] ||
+    BUILT_IN_PROTOCOLS[0]
   );
+}
+
+export default function App() {
+  const [lastSavedModelId, setLastSavedModelId] = useState<LaserModelId | null>(
+    loadSavedModelId
+  );
+  const [activeModelId, setActiveModelId] = useState<LaserModelId>(
+    () => loadSavedModelId() ?? 'lightwalker-ii'
+  );
+  const activeModelProfile = LASER_MODEL_PROFILES[activeModelId];
+
+  const [showSystemPicker, setShowSystemPicker] = useState<boolean>(true);
+  const [pickerReason, setPickerReason] = useState<'startup' | 'power-on' | 'switch'>(
+    'startup'
+  );
+  const [consoleSessionKey, setConsoleSessionKey] = useState<number>(1);
+  const [importRevision, setImportRevision] = useState<number>(0);
+
+  const [handpieces, setHandpieces] = useState<HandpieceSpec[]>(() =>
+    loadModelHandpieces(loadSavedModelId() ?? 'lightwalker-ii')
+  );
+  const [protocols, setProtocols] = useState<LaserProtocol[]>(() => {
+    const initId = loadSavedModelId() ?? 'lightwalker-ii';
+    return loadModelProtocols(initId, loadModelHandpieces(initId));
+  });
 
   const allProtocols = protocols;
 
-  const [activeProtocol, setActiveProtocol] = useState<LaserProtocol>(() => {
-    return (
-      protocols.find((p) => p.id === 'cons-prep-dentin-caries') ||
-      protocols[0] ||
-      BUILT_IN_PROTOCOLS[0]
-    );
-  });
+  const [activeProtocol, setActiveProtocol] = useState<LaserProtocol>(() =>
+    pickInitialProtocol(protocols)
+  );
   const [activeStepNumber, setActiveStepNumber] = useState<number>(1);
   const [settings, setSettings] = useState<LaserSettings>(
     activeProtocol.steps?.[0]?.settings ?? activeProtocol.settings
@@ -234,22 +334,40 @@ export default function App() {
   }, [systemSettings]);
 
   useEffect(() => {
+    const keys = getModelStorageKeys(activeModelId);
     try {
-      localStorage.setItem(PROTOCOLS_CATALOG_KEY, JSON.stringify(protocols));
-      localStorage.setItem(CATALOG_MIGRATION_V3_KEY, '1');
+      localStorage.setItem(keys.protocols, JSON.stringify(protocols));
+      if (activeModelId === 'lightwalker-ii') {
+        localStorage.setItem(PROTOCOLS_CATALOG_KEY, JSON.stringify(protocols));
+        localStorage.setItem(CATALOG_MIGRATION_V3_KEY, '1');
+      }
     } catch {
       // Ignore storage quota errors
     }
-  }, [protocols]);
+  }, [protocols, activeModelId]);
 
   useEffect(() => {
+    const keys = getModelStorageKeys(activeModelId);
     try {
-      localStorage.setItem(HANDPIECES_CATALOG_KEY, JSON.stringify(handpieces));
-      localStorage.setItem(CATALOG_MIGRATION_V3_KEY, '1');
+      localStorage.setItem(keys.handpieces, JSON.stringify(handpieces));
+      if (activeModelId === 'lightwalker-ii') {
+        localStorage.setItem(HANDPIECES_CATALOG_KEY, JSON.stringify(handpieces));
+        localStorage.setItem(CATALOG_MIGRATION_V3_KEY, '1');
+      }
     } catch {
       // Ignore storage quota errors
     }
-  }, [handpieces]);
+  }, [handpieces, activeModelId]);
+
+  const modelSummaries = useMemo(
+    () => ({
+      skypulse: getModelSummary('skypulse'),
+      'lightwalker-ii': getModelSummary('lightwalker-ii'),
+      'lightwalker-max': getModelSummary('lightwalker-max'),
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [protocols, activeModelId, showSystemPicker, importRevision]
+  );
 
   const handleUpdateSettings = (patch: Partial<LaserSettings>) => {
     if (typeof patch.timerSec === 'number') {
@@ -259,8 +377,12 @@ export default function App() {
   };
 
   const handleSwitchWavelength = (wavelength: Wavelength) => {
+    if (!activeModelProfile.wavelengths.includes(wavelength)) return;
     if (settings.wavelength === wavelength) return;
-    const validModes = wavelength === 'Er:YAG' ? ER_YAG_MODES : ND_YAG_MODES;
+    const validModes =
+      wavelength === 'Er:YAG'
+        ? activeModelProfile.erPulseModes
+        : activeModelProfile.ndPulseModes;
     const nextMode = validModes.includes(settings.pulseMode)
       ? settings.pulseMode
       : validModes[0];
@@ -272,10 +394,16 @@ export default function App() {
             (hp) => hp.wavelength === wavelength && allowedIds.includes(hp.id)
           )
         : undefined) ?? handpieces.find((hp) => hp.wavelength === wavelength);
-    const nextEnergy =
-      wavelength === 'Nd:YAG' ? Math.min(300, settings.energyMj) : Math.min(700, settings.energyMj);
-    const nextFreq =
-      wavelength === 'Er:YAG' ? Math.min(50, settings.frequencyHz) : settings.frequencyHz;
+    const modelMaxEnergy =
+      wavelength === 'Nd:YAG'
+        ? activeModelProfile.maxEnergyNdMj
+        : activeModelProfile.maxEnergyErMj;
+    const modelMaxFreq =
+      wavelength === 'Nd:YAG'
+        ? activeModelProfile.maxFrequencyNdHz
+        : activeModelProfile.maxFrequencyErHz;
+    const nextEnergy = Math.min(modelMaxEnergy, settings.energyMj);
+    const nextFreq = Math.min(modelMaxFreq, settings.frequencyHz);
 
     setSettings((prev) => {
       const baseNext: LaserSettings = {
@@ -284,10 +412,10 @@ export default function App() {
         pulseMode: nextMode,
         dualPulse: nextDual || undefined,
         energyMj: nextEnergy,
-        maxEnergyMj: wavelength === 'Nd:YAG' ? 300 : 700,
-        scaleMaxEnergyMj: wavelength === 'Nd:YAG' ? 300 : 700,
+        maxEnergyMj: modelMaxEnergy,
+        scaleMaxEnergyMj: Math.min(modelMaxEnergy, wavelength === 'Nd:YAG' ? 300 : 700),
         frequencyHz: nextFreq,
-        maxFrequencyHz: wavelength === 'Nd:YAG' ? 100 : 50,
+        maxFrequencyHz: modelMaxFreq,
         waterLevel: wavelength === 'Nd:YAG' ? 0 : prev.waterLevel,
         airLevel: wavelength === 'Nd:YAG' ? 0 : prev.airLevel,
         airEnabled: wavelength === 'Nd:YAG' ? false : prev.airEnabled,
@@ -296,18 +424,18 @@ export default function App() {
         irradianceWcm2: undefined,
         spotDiameterMm: undefined,
       };
-      if (nextHandpiece) {
-        return applyHandpieceToSettings(
-          baseNext,
-          nextHandpiece,
-          nextHandpiece.defaultMetric
-            ? undefined
-            : prev.centerDialMetric === 'mW'
-            ? 'mW'
-            : 'mJ'
-        );
-      }
-      return syncSettingsPowerAndEnergy(baseNext);
+      const applied = nextHandpiece
+        ? applyHandpieceToSettings(
+            baseNext,
+            nextHandpiece,
+            nextHandpiece.defaultMetric
+              ? undefined
+              : prev.centerDialMetric === 'mW'
+              ? 'mW'
+              : 'mJ'
+          )
+        : syncSettingsPowerAndEnergy(baseNext);
+      return clampSettingsToModel(applied, activeModelProfile, handpieces);
     });
   };
 
@@ -574,15 +702,109 @@ export default function App() {
     });
   };
 
+  const handleSelectLaserModel = (nextModelId: LaserModelId) => {
+    stopFootswitch();
+    setSystemState('STANDBY');
+
+    const nextHandpieces = loadModelHandpieces(nextModelId);
+    const nextProtocols = loadModelProtocols(nextModelId, nextHandpieces);
+    const nextInitial = pickInitialProtocol(nextProtocols);
+    const nextSettings = nextInitial.steps?.[0]?.settings ?? nextInitial.settings;
+
+    timerFloatRef.current = nextSettings.timerSec ?? 60;
+    pulseAccumulatorRef.current = 0;
+
+    try {
+      localStorage.setItem(ACTIVE_MODEL_KEY, nextModelId);
+    } catch {
+      // Ignore storage quota errors
+    }
+
+    setLastSavedModelId(nextModelId);
+    setActiveModelId(nextModelId);
+    setHandpieces(nextHandpieces);
+    setProtocols(nextProtocols);
+    setActiveProtocol(nextInitial);
+    setActiveStepNumber(1);
+    setSettings({ ...nextSettings });
+    setConsoleSessionKey((prev) => prev + 1);
+    setShowSystemPicker(false);
+  };
+
+  const handleRequestSystemPicker = (reason: 'power-on' | 'switch' = 'power-on') => {
+    stopFootswitch();
+    setSystemState('STANDBY');
+    setPickerReason(reason);
+    setShowSystemPicker(true);
+  };
+
   const handleResetCatalog = () => {
-    const fresh = [...BUILT_IN_PROTOCOLS];
+    const fresh = getDefaultProtocolsForModel(activeModelId, handpieces);
+    try {
+      localStorage.removeItem(getModelStorageKeys(activeModelId).importMeta);
+    } catch {
+      // Ignore storage quota errors
+    }
+    setImportRevision((prev) => prev + 1);
     setProtocols(fresh);
     const preferred =
-      fresh.find((p) => p.id === activeProtocol.id) ||
-      fresh.find((p) => p.id === 'cons-prep-dentin-caries') ||
-      fresh[0];
+      fresh.find((p) => p.id === activeProtocol.id) || pickInitialProtocol(fresh);
     if (preferred) {
       handleSelectProtocol(preferred);
+    }
+  };
+
+  const handleImportModelProtocols = (
+    importedProtocols: LaserProtocol[],
+    mode: 'replace' | 'merge',
+    sourceLabel?: string
+  ) => {
+    if (importedProtocols.length === 0) return;
+
+    let nextList: LaserProtocol[];
+    if (mode === 'replace') {
+      nextList = importedProtocols;
+    } else {
+      const merged = [...protocols];
+      const indexByKey = new Map<string, number>();
+      merged.forEach((p, idx) => {
+        indexByKey.set(`${p.category}::${p.name.toLowerCase()}`, idx);
+      });
+      for (const item of importedProtocols) {
+        const key = `${item.category}::${item.name.toLowerCase()}`;
+        const existingIdx = indexByKey.get(key);
+        if (existingIdx !== undefined) {
+          merged[existingIdx] = { ...item, id: merged[existingIdx].id };
+        } else {
+          indexByKey.set(key, merged.length);
+          merged.push(item);
+        }
+      }
+      nextList = merged;
+    }
+
+    try {
+      localStorage.setItem(
+        getModelStorageKeys(activeModelId).importMeta,
+        JSON.stringify({
+          sourceLabel: sourceLabel ?? 'Imported preset file',
+          importedAt: new Date().toISOString(),
+          count: importedProtocols.length,
+          mode,
+        })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+    setImportRevision((prev) => prev + 1);
+    setProtocols(nextList);
+    const nextActive =
+      mode === 'replace'
+        ? pickInitialProtocol(nextList)
+        : nextList.find((p) => p.id === activeProtocol.id) ||
+          pickInitialProtocol(nextList);
+    if (nextActive) {
+      handleSelectProtocol(nextActive);
     }
   };
 
@@ -704,7 +926,7 @@ export default function App() {
   };
 
   const handleResetHandpieces = () => {
-    setHandpieces([...HANDPIECES]);
+    setHandpieces(getDefaultHandpiecesForModel(activeModelId));
   };
 
   const handleQuickCapture = async () => {
@@ -717,7 +939,7 @@ export default function App() {
       const dataUrl = await renderTeachingScreenshotPng({
         title: activeProtocol.name,
         presenter: 'Dr. Marcos Borges',
-        courseName: 'Fotona LightWalker Clinical Training',
+        courseName: `Fotona ${activeModelProfile.name} Clinical Training`,
         clinicalNotes: activeProtocol.clinicalNote,
         layout: 'annotated-slide',
         settings,
@@ -727,13 +949,14 @@ export default function App() {
         pinnedReference,
         guiAssets,
         handpieces,
+        modelProfile: activeModelProfile,
       });
 
       const slide: TeachingSlide = {
         id: `slide-${Date.now()}`,
         title: activeProtocol.name,
         presenter: 'Dr. Marcos Borges',
-        courseName: 'Fotona LightWalker Clinical Training',
+        courseName: `Fotona ${activeModelProfile.name} Clinical Training`,
         clinicalNotes: activeProtocol.clinicalNote,
         layout: 'annotated-slide',
         settings: { ...settings },
@@ -816,7 +1039,34 @@ export default function App() {
             </button>
           </nav>
 
-          <div className="flex items-center shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <label htmlFor="laser-model-switcher" className="sr-only">
+              Active Fotona Laser System
+            </label>
+            <select
+              id="laser-model-switcher"
+              value={activeModelId}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val === '__open_picker__') {
+                  handleRequestSystemPicker('switch');
+                  return;
+                }
+                if (isValidLaserModelId(val)) {
+                  handleSelectLaserModel(val);
+                }
+              }}
+              aria-label="Switch Fotona laser system"
+              className="px-3 py-2 text-xs font-semibold text-slate-800 bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500 cursor-pointer whitespace-nowrap"
+            >
+              {LASER_MODEL_LIST.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} ({m.wavelengths.includes('Nd:YAG') ? 'Er + Nd' : 'Er:YAG'})
+                </option>
+              ))}
+              <option value="__open_picker__">Open System Launcher...</option>
+            </select>
+
             <button
               type="button"
               disabled={quickCapturing}
@@ -874,6 +1124,8 @@ export default function App() {
             )}
 
             <LightWalkerConsole
+              activeModelProfile={activeModelProfile}
+              consoleSessionKey={consoleSessionKey}
               settings={settings}
               activeProtocol={activeProtocol}
               activeStepNumber={activeStepNumber}
@@ -897,6 +1149,7 @@ export default function App() {
               onResetCounter={handleResetCounter}
               onSaveCustomPreset={handleSaveCustomPreset}
               onDeleteCustomPreset={handleDeleteCustomPreset}
+              onRequestSystemPicker={() => handleRequestSystemPicker('power-on')}
             />
           </div>
 
@@ -943,6 +1196,7 @@ export default function App() {
 
             {rightTab === 'studio' ? (
               <TeachingStudioPanel
+                activeModelProfile={activeModelProfile}
                 settings={settings}
                 activeProtocol={activeProtocol}
                 activeStepNumber={activeStepNumber}
@@ -995,6 +1249,7 @@ export default function App() {
 
                 {adminSubTab === 'procedures' ? (
                   <ProcedureAdminPanel
+                    activeModelProfile={activeModelProfile}
                     protocols={protocols}
                     handpieces={handpieces}
                     activeProtocol={activeProtocol}
@@ -1003,6 +1258,7 @@ export default function App() {
                     onSaveProtocol={handleSaveProtocol}
                     onDeleteProtocol={handleDeleteProtocol}
                     onResetCatalog={handleResetCatalog}
+                    onImportProtocols={handleImportModelProtocols}
                   />
                 ) : adminSubTab === 'handpieces' ? (
                   <HandpieceAdminPanel
@@ -1059,9 +1315,14 @@ export default function App() {
                   const targetHp = handpieces.find(
                     (hp) => hp.id === baseMerged.handpieceId
                   );
-                  const merged = targetHp && patch.handpieceId
+                  const synced = targetHp && patch.handpieceId
                     ? applyHandpieceToSettings(baseMerged, targetHp)
                     : syncSettingsPowerAndEnergy(baseMerged, targetHp);
+                  const merged = clampSettingsToModel(
+                    synced,
+                    activeModelProfile,
+                    handpieces
+                  );
                   setSettings(merged);
                   if (label) {
                     setActiveProtocol({
@@ -1082,10 +1343,21 @@ export default function App() {
         </div>
       </main>
 
+      <SystemPickerModal
+        isOpen={showSystemPicker}
+        canDismiss={pickerReason === 'switch'}
+        activeModelId={activeModelId}
+        lastSavedModelId={lastSavedModelId}
+        reason={pickerReason}
+        modelSummaries={modelSummaries}
+        onSelectModel={handleSelectLaserModel}
+        onDismiss={() => setShowSystemPicker(false)}
+      />
+
       <footer className="border-t border-slate-200 bg-white px-6 py-3 mt-4">
         <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
           <span>
-            LightWalker Studio — Dental Laser Training & Parameter Simulator
+            LightWalker Studio — {activeModelProfile.name} Dental Laser Training & Parameter Simulator
           </span>
           <span>
             Educational simulation only; always verify parameters on the clinical laser system.

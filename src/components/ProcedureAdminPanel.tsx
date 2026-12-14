@@ -1,18 +1,19 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Copy,
+  Download,
+  FileSpreadsheet,
   Pencil,
   Play,
   Plus,
   RotateCcw,
   Save,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import {
-  ER_YAG_MODES,
   LIGHTWALKER_CATEGORIES,
-  ND_YAG_MODES,
   computeFluenceJcm2,
   computeIrradianceWcm2,
   computePowerW,
@@ -24,9 +25,19 @@ import {
   resolveHandpieceMetric,
   syncSettingsPowerAndEnergy,
 } from '../data/protocols';
+import { clampSettingsToModel } from '../data/laserModels';
+import {
+  ParsedPresetImportResult,
+  exportProtocolsToCsv,
+  exportProtocolsToJson,
+  generateBlankTemplateCsv,
+  generateBlankTemplateJson,
+  parseImportedPresetsFile,
+} from '../utils/presetImportExport';
 import {
   EnergyDisplayMetric,
   HandpieceSpec,
+  LaserModelProfile,
   LaserProtocol,
   LaserSettings,
   ProtocolCategory,
@@ -35,6 +46,7 @@ import {
 } from '../types/laser';
 
 interface ProcedureAdminPanelProps {
+  activeModelProfile: LaserModelProfile;
   protocols: LaserProtocol[];
   handpieces: HandpieceSpec[];
   activeProtocol: LaserProtocol;
@@ -43,6 +55,11 @@ interface ProcedureAdminPanelProps {
   onSaveProtocol: (protocol: LaserProtocol, isNew: boolean) => void;
   onDeleteProtocol: (id: string) => void;
   onResetCatalog: () => void;
+  onImportProtocols: (
+    protocols: LaserProtocol[],
+    mode: 'replace' | 'merge',
+    sourceLabel?: string
+  ) => void;
 }
 
 interface ProcedureFormState {
@@ -210,7 +227,31 @@ function createBlankForm(category: ProtocolCategory): ProcedureFormState {
   };
 }
 
+function triggerTextDownload(
+  content: string,
+  filename: string,
+  mimeType: string
+) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+const FORMAT_LABELS: Record<ParsedPresetImportResult['detectedFormat'], string> = {
+  'fotona-json': 'Fotona System JSON',
+  'studio-json': 'Studio JSON',
+  'fotona-csv': 'Fotona 40-Column CSV',
+  'studio-csv': 'Studio CSV Spreadsheet',
+};
+
 export const ProcedureAdminPanel: React.FC<ProcedureAdminPanelProps> = ({
+  activeModelProfile,
   protocols,
   handpieces,
   activeProtocol,
@@ -219,6 +260,7 @@ export const ProcedureAdminPanel: React.FC<ProcedureAdminPanelProps> = ({
   onSaveProtocol,
   onDeleteProtocol,
   onResetCatalog,
+  onImportProtocols,
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<ProtocolCategory>(
     activeProtocol.category
@@ -232,22 +274,39 @@ export const ProcedureAdminPanel: React.FC<ProcedureAdminPanelProps> = ({
   const [confirmReset, setConfirmReset] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const hasCustomFavorites = useMemo(
-    () => protocols.some((p) => p.category === 'CUSTOM'),
-    [protocols]
-  );
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [importPreview, setImportPreview] = useState<{
+    fileName: string;
+    result: ParsedPresetImportResult;
+  } | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importSuccess, setImportSuccess] = useState<string | null>(null);
 
-  const categoryOptions: ProtocolCategory[] = useMemo(
-    () =>
-      hasCustomFavorites
-        ? [...LIGHTWALKER_CATEGORIES, 'CUSTOM']
-        : LIGHTWALKER_CATEGORIES,
-    [hasCustomFavorites]
-  );
+  const supportsNd = activeModelProfile.wavelengths.includes('Nd:YAG');
+
+  useEffect(() => {
+    setImportPreview(null);
+    setImportError(null);
+    setImportSuccess(null);
+    setConfirmReset(false);
+    setIsCreating(false);
+    setEditingProtocol(null);
+  }, [activeModelProfile.id]);
+
+  const categoryOptions: ProtocolCategory[] = useMemo(() => {
+    const base = [...activeModelProfile.categories];
+    const set = new Set<ProtocolCategory>(base);
+    for (const p of protocols) {
+      if (!set.has(p.category)) {
+        set.add(p.category);
+      }
+    }
+    return Array.from(set);
+  }, [activeModelProfile.categories, protocols]);
 
   useEffect(() => {
     if (!categoryOptions.includes(selectedCategory)) {
-      setSelectedCategory(LIGHTWALKER_CATEGORIES[0]);
+      setSelectedCategory(categoryOptions[0] ?? 'CONSERVATIVE');
     }
   }, [categoryOptions, selectedCategory]);
 
@@ -265,8 +324,11 @@ export const ProcedureAdminPanel: React.FC<ProcedureAdminPanelProps> = ({
   }, [protocols]);
 
   const availableModes = useMemo(
-    () => (form.wavelength === 'Er:YAG' ? ER_YAG_MODES : ND_YAG_MODES),
-    [form.wavelength]
+    () =>
+      form.wavelength === 'Er:YAG'
+        ? activeModelProfile.erPulseModes
+        : activeModelProfile.ndPulseModes,
+    [form.wavelength, activeModelProfile.erPulseModes, activeModelProfile.ndPulseModes]
   );
 
   const openCreateForm = () => {
@@ -312,8 +374,12 @@ export const ProcedureAdminPanel: React.FC<ProcedureAdminPanelProps> = ({
   };
 
   const handleWavelengthChange = (wl: Wavelength) => {
+    if (!activeModelProfile.wavelengths.includes(wl)) return;
     const validHandpieces = handpieces.filter((hp) => hp.wavelength === wl);
-    const validModes = wl === 'Er:YAG' ? ER_YAG_MODES : ND_YAG_MODES;
+    const validModes =
+      wl === 'Er:YAG'
+        ? activeModelProfile.erPulseModes
+        : activeModelProfile.ndPulseModes;
     const checkedValidHp = validHandpieces.find((hp) =>
       form.allowedHandpieceIds.includes(hp.id)
     );
@@ -332,9 +398,16 @@ export const ProcedureAdminPanel: React.FC<ProcedureAdminPanelProps> = ({
       nextHpSpec,
       form.centerDialMetric === 'mW' ? 'mW' : undefined
     );
-    const nextScaleMax = wl === 'Er:YAG' ? 700 : 300;
+    const modelMaxEnergy =
+      wl === 'Er:YAG'
+        ? activeModelProfile.maxEnergyErMj
+        : activeModelProfile.maxEnergyNdMj;
+    const nextScaleMax = Math.min(modelMaxEnergy, wl === 'Er:YAG' ? 700 : 300);
     const nextMaxEnergy = Math.min(nextScaleMax, Math.max(form.minEnergyMj, form.maxEnergyMj));
-    const nextMaxFreq = wl === 'Er:YAG' ? 50 : 100;
+    const nextMaxFreq =
+      wl === 'Er:YAG'
+        ? activeModelProfile.maxFrequencyErHz
+        : activeModelProfile.maxFrequencyNdHz;
 
     setForm((prev) => ({
       ...prev,
@@ -421,17 +494,30 @@ export const ProcedureAdminPanel: React.FC<ProcedureAdminPanelProps> = ({
           maxIrradianceWcm2: nextMaxIrradiance,
         };
       }
-      const validModes = hp.wavelength === 'Er:YAG' ? ER_YAG_MODES : ND_YAG_MODES;
+      const validModes =
+        hp.wavelength === 'Er:YAG'
+          ? activeModelProfile.erPulseModes
+          : activeModelProfile.ndPulseModes;
       const nextMode = validModes.includes(prev.pulseMode)
         ? prev.pulseMode
         : validModes[0];
       const nextDual = nextMode === 'SWEEPS' || nextMode === 'R-SWEEPS';
-      const nextScaleMax = hp.wavelength === 'Er:YAG' ? 700 : 300;
+      const modelMaxEnergy =
+        hp.wavelength === 'Er:YAG'
+          ? activeModelProfile.maxEnergyErMj
+          : activeModelProfile.maxEnergyNdMj;
+      const nextScaleMax = Math.min(
+        modelMaxEnergy,
+        hp.wavelength === 'Er:YAG' ? 700 : 300
+      );
       const nextMaxEnergy = Math.min(
         nextScaleMax,
         Math.max(prev.minEnergyMj, prev.maxEnergyMj)
       );
-      const nextMaxFreq = hp.wavelength === 'Er:YAG' ? 50 : 100;
+      const nextMaxFreq =
+        hp.wavelength === 'Er:YAG'
+          ? activeModelProfile.maxFrequencyErHz
+          : activeModelProfile.maxFrequencyNdHz;
       return {
         ...prev,
         wavelength: hp.wavelength,
@@ -648,7 +734,11 @@ export const ProcedureAdminPanel: React.FC<ProcedureAdminPanelProps> = ({
           : undefined,
     };
 
-    const nextSettings = syncSettingsPowerAndEnergy(baseSettings, selectedHp);
+    const nextSettings = clampSettingsToModel(
+      syncSettingsPowerAndEnergy(baseSettings, selectedHp),
+      activeModelProfile,
+      handpieces
+    );
 
     const validIds = new Set(handpieces.map((hp) => hp.id));
     const filteredAllowed = form.allowedHandpieceIds.filter((id) =>
@@ -789,20 +879,31 @@ export const ProcedureAdminPanel: React.FC<ProcedureAdminPanelProps> = ({
                   { wl: 'Er:YAG' as Wavelength, label: '2940 nm (Er:YAG)' },
                   { wl: 'Nd:YAG' as Wavelength, label: '1064 nm (Nd:YAG)' },
                 ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.wl}
-                  type="button"
-                  onClick={() => handleWavelengthChange(opt.wl)}
-                  className={`px-2.5 py-1.5 text-xs font-semibold rounded-md border transition-colors ${
-                    form.wavelength === opt.wl
-                      ? 'bg-slate-900 border-slate-900 text-white'
-                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+              ).map((opt) => {
+                const isSupported = opt.wl === 'Er:YAG' || supportsNd;
+                return (
+                  <button
+                    key={opt.wl}
+                    type="button"
+                    disabled={!isSupported}
+                    onClick={() => handleWavelengthChange(opt.wl)}
+                    title={
+                      isSupported
+                        ? opt.label
+                        : `${opt.label} unavailable on ${activeModelProfile.name}`
+                    }
+                    className={`px-2.5 py-1.5 text-xs font-semibold rounded-md border transition-colors ${
+                      !isSupported
+                        ? 'opacity-45 cursor-not-allowed bg-slate-100 border-slate-200 text-slate-400'
+                        : form.wavelength === opt.wl
+                        ? 'bg-slate-900 border-slate-900 text-white'
+                        : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -1482,24 +1583,60 @@ export const ProcedureAdminPanel: React.FC<ProcedureAdminPanelProps> = ({
     );
   }
 
+  const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setImportError(null);
+    setImportSuccess(null);
+    try {
+      const text = await file.text();
+      const result = parseImportedPresetsFile(
+        file.name,
+        text,
+        activeModelProfile,
+        handpieces
+      );
+      if (result.protocols.length === 0) {
+        setImportError(
+          `No compatible ${activeModelProfile.name} procedures were found in "${file.name}".`
+        );
+        setImportPreview(null);
+        return;
+      }
+      setImportPreview({ fileName: file.name, result });
+    } catch (err) {
+      setImportPreview(null);
+      setImportError(
+        err instanceof Error ? err.message : 'Unable to parse selected file.'
+      );
+    }
+  };
+
   return (
     <div className="flex flex-col gap-3.5">
       <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
-        <div>
-          <h2 className="text-sm font-semibold text-slate-900">
-            Procedures Admin
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold text-slate-900 truncate">
+            {activeModelProfile.name} Procedures
           </h2>
           <p className="text-xs text-slate-500">
-            Add, edit, or delete clinical procedures by category
+            {protocols.length} presets ·{' '}
+            {supportsNd
+              ? '2940 + 1064 nm'
+              : `2940 nm · max ${activeModelProfile.maxPowerErW} W`}
           </p>
         </div>
         {confirmReset ? (
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={() => {
                 onResetCatalog();
                 setConfirmReset(false);
+                setImportSuccess(
+                  `Restored default ${activeModelProfile.name} catalog.`
+                );
               }}
               className="px-2 py-1 text-[11px] font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded"
             >
@@ -1517,12 +1654,190 @@ export const ProcedureAdminPanel: React.FC<ProcedureAdminPanelProps> = ({
           <button
             type="button"
             onClick={() => setConfirmReset(true)}
-            title="Restore built-in LightWalker procedures"
+            title={`Restore built-in ${activeModelProfile.name} procedures`}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-md shrink-0"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Reset</span>
           </button>
+        )}
+      </div>
+
+      {/* Per-Model JSON & CSV Import / Export Bar */}
+      <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold text-slate-800">
+            System JSON & Spreadsheet Presets
+          </span>
+          <span className="text-[10px] font-mono-tabular text-slate-500">
+            {activeModelProfile.name}
+          </span>
+        </div>
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".json,.csv,application/json,text/csv"
+          onChange={handleFileSelected}
+          className="hidden"
+        />
+
+        <div className="grid grid-cols-3 gap-1.5">
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-white bg-[#2B5B84] hover:bg-[#1E4466] rounded transition-colors whitespace-nowrap"
+          >
+            <Upload className="w-3 h-3" />
+            <span>Import File</span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              triggerTextDownload(
+                exportProtocolsToJson(activeModelProfile, protocols),
+                `${activeModelProfile.id}-presets.json`,
+                'application/json'
+              )
+            }
+            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-medium text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded transition-colors whitespace-nowrap"
+          >
+            <Download className="w-3 h-3" />
+            <span>Export JSON</span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              triggerTextDownload(
+                exportProtocolsToCsv(activeModelProfile, protocols),
+                `${activeModelProfile.id}-presets.csv`,
+                'text/csv;charset=utf-8'
+              )
+            }
+            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-medium text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded transition-colors whitespace-nowrap"
+          >
+            <FileSpreadsheet className="w-3 h-3" />
+            <span>Export CSV</span>
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500 pt-0.5">
+          <span>Supports Fotona JSON & CSV exports</span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                triggerTextDownload(
+                  generateBlankTemplateCsv(activeModelProfile),
+                  `${activeModelProfile.id}-template.csv`,
+                  'text/csv;charset=utf-8'
+                )
+              }
+              className="text-sky-700 hover:underline font-medium"
+            >
+              CSV Template
+            </button>
+            <span>·</span>
+            <button
+              type="button"
+              onClick={() =>
+                triggerTextDownload(
+                  generateBlankTemplateJson(activeModelProfile),
+                  `${activeModelProfile.id}-template.json`,
+                  'application/json'
+                )
+              }
+              className="text-sky-700 hover:underline font-medium"
+            >
+              JSON Template
+            </button>
+          </div>
+        </div>
+
+        {importError && (
+          <div className="px-2.5 py-2 text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded">
+            {importError}
+          </div>
+        )}
+
+        {importSuccess && !importPreview && (
+          <div className="px-2.5 py-2 text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded">
+            {importSuccess}
+          </div>
+        )}
+
+        {importPreview && (
+          <div className="p-2.5 bg-white border border-sky-300 rounded-md space-y-2">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[11px] font-semibold text-slate-900 truncate">
+                  {importPreview.fileName}
+                </div>
+                <div className="text-[10px] text-slate-600 font-mono-tabular">
+                  {FORMAT_LABELS[importPreview.result.detectedFormat]} ·{' '}
+                  {importPreview.result.protocols.length} procedures ready
+                  {importPreview.result.skippedCount > 0
+                    ? ` · ${importPreview.result.skippedCount} skipped`
+                    : ''}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setImportPreview(null)}
+                aria-label="Cancel import preview"
+                className="p-1 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {importPreview.result.warnings.length > 0 && (
+              <ul className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1.5 space-y-0.5">
+                {importPreview.result.warnings.map((w, i) => (
+                  <li key={i}>{w}</li>
+                ))}
+              </ul>
+            )}
+
+            <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const count = importPreview.result.protocols.length;
+                  onImportProtocols(
+                    importPreview.result.protocols,
+                    'replace',
+                    importPreview.fileName
+                  );
+                  setImportSuccess(
+                    `Loaded ${count} presets into ${activeModelProfile.name} (replaced catalog).`
+                  );
+                  setImportPreview(null);
+                }}
+                className="px-2 py-1.5 text-[11px] font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded transition-colors"
+              >
+                Replace Catalog
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const count = importPreview.result.protocols.length;
+                  onImportProtocols(
+                    importPreview.result.protocols,
+                    'merge',
+                    importPreview.fileName
+                  );
+                  setImportSuccess(
+                    `Merged ${count} presets into ${activeModelProfile.name}.`
+                  );
+                  setImportPreview(null);
+                }}
+                className="px-2 py-1.5 text-[11px] font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded transition-colors"
+              >
+                Merge & Update
+              </button>
+            </div>
+          </div>
         )}
       </div>
 

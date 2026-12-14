@@ -8,10 +8,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  ER_YAG_MODES,
-  LIGHTWALKER_CATEGORIES,
-  ND_YAG_MODES,
-  PULSE_MODES,
   applyHandpieceToSettings,
   areSettingsModified,
   computeFluenceJcm2,
@@ -26,6 +22,7 @@ import {
 } from '../data/protocols';
 import {
   HandpieceSpec,
+  LaserModelProfile,
   LaserProtocol,
   LaserSettings,
   ProtocolCategory,
@@ -50,6 +47,8 @@ import { TeGIWidget } from './TeGIWidget';
 import { SystemSettingsOverlay } from './SystemSettingsOverlay';
 
 interface LightWalkerConsoleProps {
+  activeModelProfile: LaserModelProfile;
+  consoleSessionKey: number;
   settings: LaserSettings;
   activeProtocol: LaserProtocol;
   activeStepNumber: number;
@@ -71,6 +70,7 @@ interface LightWalkerConsoleProps {
   onResetCounter: () => void;
   onSaveCustomPreset: (name: string, indication: string, note: string) => void;
   onDeleteCustomPreset: (id: string) => void;
+  onRequestSystemPicker: () => void;
 }
 
 type ScreenView = 'treatment' | 'home';
@@ -101,6 +101,8 @@ function describeArc(
 }
 
 export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
+  activeModelProfile,
+  consoleSessionKey,
   settings,
   activeProtocol,
   activeStepNumber,
@@ -122,11 +124,14 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
   onResetCounter,
   onSaveCustomPreset,
   onDeleteCustomPreset,
+  onRequestSystemPicker,
 }) => {
   const [screenView, setScreenView] = useState<ScreenView>('home');
   const [menuCategory, setMenuCategory] = useState<ProtocolCategory | null>(null);
   const [activePopover, setActivePopover] = useState<ActiveTilePopover>(null);
   const [showTegiTray, setShowTegiTray] = useState(false);
+  const [showShutdownDialog, setShowShutdownDialog] = useState(false);
+  const [isPoweredOff, setIsPoweredOff] = useState(false);
   const [showSettingsShade, setShowSettingsShade] = useState(false);
   const [settingsDragPx, setSettingsDragPx] = useState<number | null>(null);
   const settingsDragRef = useRef<{
@@ -179,6 +184,15 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
   }, [activeProtocol.id]);
 
   useEffect(() => {
+    setIsPoweredOff(false);
+    setShowShutdownDialog(false);
+    setShowSettingsShade(false);
+    setActivePopover(null);
+    setMenuCategory(null);
+    setScreenView('home');
+  }, [consoleSessionKey]);
+
+  useEffect(() => {
     const el = screenHostRef.current;
     if (!el) return;
     const updateScale = () => {
@@ -224,8 +238,21 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
     activeStepDefaultSettings
   );
 
+  const supportsNd = activeModelProfile.wavelengths.includes('Nd:YAG');
   const isEr = settings.wavelength === 'Er:YAG';
-  const availableModes = isEr ? ER_YAG_MODES : ND_YAG_MODES;
+  const availableModes = isEr
+    ? activeModelProfile.erPulseModes
+    : activeModelProfile.ndPulseModes;
+  const modelMaxPowerW = isEr
+    ? activeModelProfile.maxPowerErW
+    : activeModelProfile.maxPowerNdW || activeModelProfile.maxPowerErW;
+  const modelMaxEnergyMj = isEr
+    ? activeModelProfile.maxEnergyErMj
+    : activeModelProfile.maxEnergyNdMj || activeModelProfile.maxEnergyErMj;
+  const modelMaxFreqHz = isEr
+    ? activeModelProfile.maxFrequencyErHz
+    : activeModelProfile.maxFrequencyNdHz || activeModelProfile.maxFrequencyErHz;
+
   const allWavelengthHandpieces = handpieces.filter(
     (hp) => hp.wavelength === settings.wavelength
   );
@@ -259,14 +286,17 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
   const midPowerMw = settings.midPowerMw ?? Math.round(maxPowerMw / 2);
   const currentPowerMw = Math.round(settings.powerW * 1000);
 
-  const scaleMaxPowerW = settings.scaleMaxPowerW ?? 10;
+  const scaleMaxPowerW = Math.min(modelMaxPowerW, settings.scaleMaxPowerW ?? 10);
   const treatmentMaxPowerW = Math.min(
     scaleMaxPowerW,
     settings.maxPowerW ?? scaleMaxPowerW
   );
   const minPowerW = settings.minPowerW ?? 0.25;
 
-  const scaleMaxEnergy = settings.scaleMaxEnergyMj ?? (isEr ? 700 : 300);
+  const scaleMaxEnergy = Math.min(
+    modelMaxEnergyMj,
+    settings.scaleMaxEnergyMj ?? (isEr ? Math.min(700, modelMaxEnergyMj) : 300)
+  );
   const treatmentMaxEnergy = Math.min(
     scaleMaxEnergy,
     settings.maxEnergyMj ?? scaleMaxEnergy
@@ -331,7 +361,7 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
     return `${val}`;
   };
 
-  const maxFreq = settings.maxFrequencyHz ?? (isEr ? 50 : 100);
+  const maxFreq = Math.min(modelMaxFreqHz, settings.maxFrequencyHz ?? modelMaxFreqHz);
   const minFreq = 1;
   const timerEnabled = settings.timerEnabled !== false;
   const displayTimerSec = settings.timerSec ?? 60;
@@ -458,7 +488,22 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
     }
 
     const raw = Math.round((pct * scaleMaxEnergy) / 5) * 5;
-    const next = Math.min(treatmentMaxEnergy, Math.max(minEnergy, raw));
+    const pulses = settings.dualPulse ? 2 : 1;
+    const powerCapEnergy =
+      modelMaxPowerW > 0
+        ? Math.max(
+            minEnergy,
+            Math.floor(
+              ((modelMaxPowerW * 1000) /
+                (Math.max(0.5, settings.frequencyHz) * pulses)) /
+                5
+            ) * 5
+          )
+        : treatmentMaxEnergy;
+    const next = Math.min(
+      Math.min(treatmentMaxEnergy, powerCapEnergy),
+      Math.max(minEnergy, raw)
+    );
     onUpdateSettings({
       energyMj: next,
       powerW: computePowerW(next, settings.frequencyHz, settings.dualPulse),
@@ -514,9 +559,20 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
       });
       return;
     }
+    const pulses = settings.dualPulse ? 2 : 1;
+    let nextEnergy = settings.energyMj;
+    let nextPower = computePowerW(nextEnergy, next, settings.dualPulse);
+    if (modelMaxPowerW > 0 && nextPower > modelMaxPowerW) {
+      nextEnergy = Math.max(
+        minEnergy,
+        Math.floor(((modelMaxPowerW * 1000) / (Math.max(0.5, next) * pulses)) / 5) * 5
+      );
+      nextPower = computePowerW(nextEnergy, next, settings.dualPulse);
+    }
     onUpdateSettings({
       frequencyHz: next,
-      powerW: computePowerW(settings.energyMj, next, settings.dualPulse),
+      energyMj: nextEnergy,
+      powerW: nextPower,
     });
   };
 
@@ -847,13 +903,31 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
     if (!customName.trim()) return;
     onSaveCustomPreset(
       customName.trim(),
-      customIndication.trim() || 'Saved LightWalker II teaching setting',
+      customIndication.trim() || `Saved ${activeModelProfile.name} teaching setting`,
       customNote.trim() || activeProtocol.clinicalNote
     );
     setCustomName('');
     setCustomIndication('');
     setCustomNote('');
     setShowSaveModal(false);
+  };
+
+  const handleConfirmShutdown = () => {
+    onFootswitchChange(false);
+    if (systemState === 'READY') {
+      onToggleSystemState();
+    }
+    setShowShutdownDialog(false);
+    setShowSettingsShade(false);
+    setIsPoweredOff(true);
+  };
+
+  const handlePowerOn = () => {
+    setIsPoweredOff(false);
+    setShowShutdownDialog(false);
+    setMenuCategory(null);
+    setScreenView('home');
+    onRequestSystemPicker();
   };
 
   const handleTopPullPointerDown = (
@@ -969,6 +1043,19 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
     ? allProtocols.filter((p) => p.category === menuCategory)
     : [];
   const customProtocols = allProtocols.filter((p) => p.isCustom);
+  const protocolCategoriesPresent = new Set(
+    allProtocols.filter((p) => p.category !== 'CUSTOM').map((p) => p.category)
+  );
+  const visibleCategories: ProtocolCategory[] = Array.from(
+    new Set([
+      ...activeModelProfile.categories.filter(
+        (cat) => cat === 'EXPERT' || protocolCategoriesPresent.has(cat) || allProtocols.length === 0
+      ),
+      ...allProtocols
+        .filter((p) => p.category !== 'CUSTOM')
+        .map((p) => p.category),
+    ])
+  );
 
   const renderCategoryIcon = (category: ProtocolCategory, size: number) => {
     const customUrl = guiAssets.categoryIcons[category];
@@ -990,7 +1077,7 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
       {/* Embossed Fotona Bezel Branding */}
       <div className="flex items-center justify-between px-2 pb-2.5">
         <span className="text-[11px] font-medium text-slate-400">
-          LightWalker II Interface
+          {activeModelProfile.bezelTitle}
         </span>
         <div className="text-center select-none flex flex-col items-center">
           {guiAssets.fotonaLogoUrl ? (
@@ -1078,7 +1165,7 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
                 </svg>
               </button>
               <span className="text-[16px] font-normal text-slate-500 tracking-tight">
-                LightWalker II
+                {activeModelProfile.screenTitle}
               </span>
             </div>
 
@@ -1087,7 +1174,7 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
               {/* Left Specialty Grid */}
               <div className="col-span-7 px-7 py-5 bg-[#F4F6F8] border-r border-[#DFE4E8] overflow-y-auto">
                 <div className="grid grid-cols-3 gap-x-5 gap-y-5">
-                  {LIGHTWALKER_CATEGORIES.map((cat) => {
+                  {visibleCategories.map((cat) => {
                     const isSelected = menuCategory === cat;
                     return (
                       <button
@@ -1167,13 +1254,10 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
                   )}
                   <button
                     type="button"
-                    onClick={onToggleSystemState}
-                    title={systemState === 'READY' ? 'Switch to Standby' : 'Arm Laser'}
-                    className={`w-[78px] flex items-center justify-center transition-colors shrink-0 ${
-                      systemState === 'READY'
-                        ? 'bg-[#B91C1C] text-white'
-                        : 'bg-[#111827] text-white hover:bg-[#1E293B]'
-                    }`}
+                    onClick={() => setShowShutdownDialog(true)}
+                    title="Shut Down Machine"
+                    aria-label="Shut down machine"
+                    className="w-[78px] flex items-center justify-center transition-colors shrink-0 bg-[#111827] text-white hover:bg-[#1E293B]"
                   >
                     <Power className="w-7 h-7" />
                   </button>
@@ -1630,17 +1714,28 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
                           },
                         ] as const
                       ).map((opt) => {
+                        const isSupported =
+                          opt.wl === 'Er:YAG' || supportsNd;
                         const isSelected = settings.wavelength === opt.wl;
                         return (
                           <button
                             key={opt.wl}
                             type="button"
+                            disabled={!isSupported}
                             onClick={() => {
+                              if (!isSupported) return;
                               onSwitchWavelength(opt.wl);
                               setActivePopover(null);
                             }}
+                            title={
+                              isSupported
+                                ? `Switch to ${opt.label}`
+                                : `${opt.label} not supported on ${activeModelProfile.name}`
+                            }
                             className={`w-full h-[62px] flex items-center text-left transition-colors ${
-                              isSelected
+                              !isSupported
+                                ? 'opacity-45 cursor-not-allowed bg-[#F1F5F8]'
+                                : isSelected
                                 ? 'bg-[#F3F7FA] hover:bg-[#EBF1F6]'
                                 : 'hover:bg-[#EEF3F7]'
                             }`}
@@ -1652,7 +1747,7 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
                                 outlineColor={opt.outlineColor}
                               />
                             </div>
-                            <div className="w-[114px] flex items-center justify-center shrink-0">
+                            <div className="flex-1 flex flex-col justify-center pr-4">
                               <span
                                 className={`text-[18.5px] font-screen-tabular tracking-tight ${
                                   isSelected
@@ -1662,6 +1757,11 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
                               >
                                 {opt.label}
                               </span>
+                              {!isSupported && (
+                                <span className="text-[11px] text-slate-500">
+                                  Unavailable on {activeModelProfile.name}
+                                </span>
+                              )}
                             </div>
                           </button>
                         );
@@ -2939,6 +3039,7 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
           <SystemSettingsOverlay
             isOpen={showSettingsShade}
             dragProgressPx={settingsDragPx}
+            activeModelProfile={activeModelProfile}
             systemSettings={systemSettings}
             onUpdateSystemSettings={onUpdateSystemSettings}
             onClose={() => setShowSettingsShade(false)}
@@ -2952,6 +3053,143 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
             handpieceCount={handpieces.length}
             protocolCount={allProtocols.length}
           />
+
+          {/* Shutdown Confirmation Dialog (Fotona Home Power Button) */}
+          {showShutdownDialog && !isPoweredOff && (
+            <div
+              className="absolute inset-0 z-40 flex items-center justify-center"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Shut down confirmation"
+            >
+              <div className="w-[676px] h-[300px] bg-[#2D2927]/[0.84] border border-[#1B1817]/70 shadow-[0_12px_34px_rgba(0,0,0,0.42)] flex flex-col items-center justify-between pt-[24px] pb-[18px] px-10 relative select-none">
+                {/* Top Yellow Warning Triangle */}
+                <svg
+                  viewBox="0 0 46 40"
+                  className="w-[46px] h-[40px] shrink-0"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M23 3 L43 37 H3 Z"
+                    stroke="#FDE047"
+                    strokeWidth="2.5"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d="M23 14.5 V25.5"
+                    stroke="#FDE047"
+                    strokeWidth="2.6"
+                    strokeLinecap="round"
+                  />
+                  <circle cx="23" cy="31" r="1.65" fill="#FDE047" />
+                </svg>
+
+                {/* Center Confirmation Text */}
+                <div className="text-center text-white space-y-2.5 -mt-1">
+                  <div className="text-[20.5px] font-medium tracking-[-0.005em] leading-snug">
+                    Would you like to shut down the machine now?
+                  </div>
+                  <div className="text-[19.5px] font-normal tracking-[-0.005em] leading-snug text-white/95">
+                    (Turn off the power switch after the screen turns black.)
+                  </div>
+                </div>
+
+                {/* Bottom Center Confirm (✓) | Cancel (×) Actions */}
+                <div className="flex items-center justify-center gap-7">
+                  <button
+                    type="button"
+                    onClick={handleConfirmShutdown}
+                    aria-label="Confirm shutdown"
+                    title="Shut down machine"
+                    className="px-4 py-1.5 text-white hover:text-[#FDE047] hover:scale-105 active:scale-95 transition-all"
+                  >
+                    <svg
+                      viewBox="0 0 32 24"
+                      className="w-[32px] h-[24px]"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="3.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M4 13 L12 20 L28 4" />
+                    </svg>
+                  </button>
+
+                  <span className="w-[1.5px] h-[34px] bg-white/75" />
+
+                  <button
+                    type="button"
+                    onClick={() => setShowShutdownDialog(false)}
+                    aria-label="Cancel shutdown"
+                    title="Cancel"
+                    className="px-4 py-1.5 text-white hover:text-slate-200 hover:scale-105 active:scale-95 transition-all"
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="w-[24px] h-[24px]"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="3.8"
+                      strokeLinecap="round"
+                    >
+                      <path d="M5 5 L19 19 M19 5 L5 19" />
+                    </svg>
+                  </button>
+                </div>
+
+                {/* Bottom-Right Double Gears Settings Shortcut */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowShutdownDialog(false);
+                    setShowSettingsShade(true);
+                  }}
+                  aria-label="Open System Settings"
+                  title="System Settings"
+                  className="absolute right-[16px] bottom-[14px] p-1.5 text-white/70 hover:text-white transition-colors"
+                >
+                  <svg
+                    viewBox="0 0 38 34"
+                    className="w-[36px] h-[32px]"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinejoin="round"
+                  >
+                    {/* Upper-left larger gear */}
+                    <path d="M12.5 4.2 L14.5 4.2 L15 6.4 A5.8 5.8 0 0 1 17 7.2 L18.9 6 L20.3 7.4 L19.1 9.3 A5.8 5.8 0 0 1 19.9 11.3 L22.1 11.8 L22.1 13.8 L19.9 14.3 A5.8 5.8 0 0 1 19.1 16.3 L20.3 18.2 L18.9 19.6 L17 18.4 A5.8 5.8 0 0 1 15 19.2 L14.5 21.4 L12.5 21.4 L12 19.2 A5.8 5.8 0 0 1 10 18.4 L8.1 19.6 L6.7 18.2 L7.9 16.3 A5.8 5.8 0 0 1 7.1 14.3 L4.9 13.8 L4.9 11.8 L7.1 11.3 A5.8 5.8 0 0 1 7.9 9.3 L6.7 7.4 L8.1 6 L10 7.2 A5.8 5.8 0 0 1 12 6.4 Z" />
+                    <circle cx="13.5" cy="12.8" r="2.7" />
+                    {/* Lower-right smaller gear */}
+                    <path d="M26 15.5 L27.6 15.5 L28 17.2 A4.3 4.3 0 0 1 29.5 17.8 L30.9 16.9 L32 18 L31.1 19.4 A4.3 4.3 0 0 1 31.7 20.9 L33.4 21.3 L33.4 22.9 L31.7 23.3 A4.3 4.3 0 0 1 31.1 24.8 L32 26.2 L30.9 27.3 L29.5 26.4 A4.3 4.3 0 0 1 28 27 L27.6 28.7 L26 28.7 L25.6 27 A4.3 4.3 0 0 1 24.1 26.4 L22.7 27.3 L21.6 26.2 L22.5 24.8 A4.3 4.3 0 0 1 21.9 23.3 L20.2 22.9 L20.2 21.3 L21.9 20.9 A4.3 4.3 0 0 1 22.5 19.4 L21.6 18 L22.7 16.9 L24.1 17.8 A4.3 4.3 0 0 1 25.6 17.2 Z" />
+                    <circle cx="26.8" cy="22.1" r="2" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Powered-Off Black Screen */}
+          {isPoweredOff && (
+            <div className="absolute inset-0 z-50 bg-[#050608] flex flex-col items-center justify-center gap-5 select-none">
+              <button
+                type="button"
+                onClick={handlePowerOn}
+                className="group flex flex-col items-center gap-3 px-6 py-5 rounded-2xl border border-slate-800/80 bg-slate-950/60 hover:bg-slate-900/80 hover:border-slate-700 transition-all"
+              >
+                <div className="w-14 h-14 rounded-full bg-slate-900 border border-slate-700 group-hover:border-sky-500/70 flex items-center justify-center text-slate-300 group-hover:text-white transition-colors shadow-inner">
+                  <Power className="w-7 h-7" />
+                </div>
+                <span className="text-[13px] font-medium tracking-wide text-slate-300 group-hover:text-white transition-colors">
+                  Power On Laser System
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  Last active: {activeModelProfile.name}
+                </span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -2965,14 +3203,17 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
         <div className="flex items-center gap-3 font-screen-tabular shrink-0">
           <button
             type="button"
+            disabled={isPoweredOff}
             onClick={onToggleSystemState}
             className={`px-2.5 py-1 rounded text-[11px] font-semibold border transition-colors whitespace-nowrap ${
-              systemState === 'READY'
+              isPoweredOff
+                ? 'bg-[#1F2329] border-[#2E333C] text-slate-500 cursor-not-allowed'
+                : systemState === 'READY'
                 ? 'bg-[#B91C1C] border-[#991B1B] text-white'
                 : 'bg-[#2A2F37] border-[#434A56] text-slate-200 hover:bg-[#343A44]'
             }`}
           >
-            {systemState === 'READY' ? 'READY' : 'STANDBY'}
+            {isPoweredOff ? 'OFF' : systemState === 'READY' ? 'READY' : 'STANDBY'}
           </button>
           {systemState === 'READY' && (
             <button

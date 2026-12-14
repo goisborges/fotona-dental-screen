@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Camera,
   Check,
@@ -10,6 +10,7 @@ import {
   DriveImageFile,
   ExportLayout,
   HandpieceSpec,
+  LaserModelProfile,
   LaserProtocol,
   LaserSettings,
   TeachingSlide,
@@ -20,6 +21,7 @@ import { GuiAssetOverrides } from '../data/guiAssets';
 import { areSettingsModified, getProtocolStepSettings } from '../data/protocols';
 
 interface TeachingStudioPanelProps {
+  activeModelProfile: LaserModelProfile;
   settings: LaserSettings;
   activeProtocol: LaserProtocol;
   activeStepNumber?: number;
@@ -32,6 +34,7 @@ interface TeachingStudioPanelProps {
 }
 
 export const TeachingStudioPanel: React.FC<TeachingStudioPanelProps> = ({
+  activeModelProfile,
   settings,
   activeProtocol,
   activeStepNumber = 1,
@@ -42,10 +45,26 @@ export const TeachingStudioPanel: React.FC<TeachingStudioPanelProps> = ({
   onAddSlide,
   onRemoveSlide,
 }) => {
+  const defaultCourseForModel = (name: string) =>
+    `Fotona ${name} Clinical Training`;
+
   const [slideTitle, setSlideTitle] = useState('');
   const [presenter, setPresenter] = useState('Dr. Marcos Borges');
-  const [courseName, setCourseName] = useState('Fotona LightWalker Clinical Training');
+  const [courseName, setCourseName] = useState(() =>
+    defaultCourseForModel(activeModelProfile.name)
+  );
+  const lastDefaultCourseRef = useRef(
+    defaultCourseForModel(activeModelProfile.name)
+  );
   const [clinicalNotes, setClinicalNotes] = useState('');
+
+  useEffect(() => {
+    const nextDefault = defaultCourseForModel(activeModelProfile.name);
+    setCourseName((prev) =>
+      prev === lastDefaultCourseRef.current ? nextDefault : prev
+    );
+    lastDefaultCourseRef.current = nextDefault;
+  }, [activeModelProfile.name]);
   const [layout, setLayout] = useState<ExportLayout>('annotated-slide');
   const [isExporting, setIsExporting] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -81,6 +100,7 @@ export const TeachingStudioPanel: React.FC<TeachingStudioPanelProps> = ({
         pinnedReference,
         guiAssets,
         handpieces,
+        modelProfile: activeModelProfile,
       });
 
       const newSlide: TeachingSlide = {
@@ -135,7 +155,7 @@ export const TeachingStudioPanel: React.FC<TeachingStudioPanelProps> = ({
           Teaching Screenshot Studio
         </h2>
         <p className="text-xs text-slate-500">
-          Export PNG slides preserving the 16:10 Fotona screen ratio
+          Export PNG slides for {activeModelProfile.name} (16:10 Fotona screen)
         </p>
       </div>
 

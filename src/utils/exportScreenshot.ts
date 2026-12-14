@@ -10,6 +10,7 @@ import {
   DriveImageFile,
   ExportLayout,
   HandpieceSpec,
+  LaserModelProfile,
   LaserSettings,
   ProtocolCategory,
 } from '../types/laser';
@@ -27,6 +28,7 @@ interface RenderTeachingScreenshotParams {
   pinnedReference?: DriveImageFile | null;
   guiAssets?: GuiAssetOverrides;
   handpieces?: HandpieceSpec[];
+  modelProfile?: LaserModelProfile;
 }
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -185,7 +187,14 @@ async function drawLightWalkerScreen(
   ctx.lineWidth = Math.max(1.5, 2.5 * u);
   ctx.stroke();
 
-  // Bezel Branding centered in topPad
+  // Bezel Branding centered in topPad + model label on left
+  if (params.modelProfile?.bezelTitle) {
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = `500 ${Math.round(11 * u)}px "Open Sans", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.fillText(params.modelProfile.bezelTitle, sx + 4 * u, y + topPad * 0.62);
+  }
+
   if (params.guiAssets?.fotonaLogoUrl) {
     try {
       const logoImg = await loadImage(params.guiAssets.fotonaLogoUrl);
@@ -1493,7 +1502,8 @@ export async function renderTeachingScreenshotPng(
   ctx.font = '400 15px "Open Sans", sans-serif';
   wrapText(
     ctx,
-    params.clinicalNotes || 'Standard LightWalker II clinical protocol parameters.',
+    params.clinicalNotes ||
+      `Standard ${params.modelProfile?.name ?? 'LightWalker II'} clinical protocol parameters.`,
     cardX + 22,
     rowY + 54,
     cardW - 44,
@@ -1503,7 +1513,11 @@ export async function renderTeachingScreenshotPng(
 
   ctx.fillStyle = '#64748B';
   ctx.font = '500 13px "Open Sans", sans-serif';
-  ctx.fillText('LightWalker Studio  ·  Fotona LightWalker II Interface', 40, 920);
+  ctx.fillText(
+    `LightWalker Studio  ·  Fotona ${params.modelProfile?.bezelTitle ?? 'LightWalker II'} Interface`,
+    40,
+    920
+  );
 
   return canvas.toDataURL('image/png');
 }
