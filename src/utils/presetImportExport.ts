@@ -5,6 +5,7 @@ import {
   computePowerW,
   computePowerWFromFluence,
   computePowerWFromIrradiance,
+  computeRSweepsParams,
   computeSpotAreaCm2,
   formatPowerReadout,
   getEffectiveSpotMm,
@@ -20,6 +21,7 @@ import {
   ProtocolCategory,
   ProtocolStep,
   PulseMode,
+  RSweepsConfig,
   Wavelength,
 } from '../types/laser';
 
@@ -68,10 +70,12 @@ function normalizeCategory(raw: unknown): ProtocolCategory {
     return 'CONSERVATIVE';
   }
   if (upper.includes('DESENSIT')) return 'DESENSITIZATION';
-  if (upper.includes('PERIO')) return 'PERIODONTICS';
+  if (upper.includes('PERIO') || upper.includes('GINGIVECTOMY')) return 'PERIODONTICS';
   if (upper.includes('ENDO')) return 'ENDODONTICS';
   if (upper.includes('DEBOND') || upper.includes('CERAMIC')) return 'CERAMIC DEBONDING';
-  if (upper.includes('SURG')) return 'ORAL SURGERY';
+  if (upper.includes('SURG') || upper.includes('APHTAE') || upper.includes('HERPES')) {
+    return 'ORAL SURGERY';
+  }
   if (upper.includes('IMPLANT')) return 'IMPLANTOLOGY';
   if (upper.includes('DENTAL AESTH') || upper.includes('WHITEN') || upper.includes('BLEACH')) {
     return 'DENTAL AESTHETIC';
@@ -84,7 +88,7 @@ function normalizeCategory(raw: unknown): ProtocolCategory {
   if (upper.includes('FACIAL') || upper.includes('SKIN') || upper.includes('AESTH')) {
     return 'FACIAL AESTHETICS';
   }
-  if (upper.includes('EXPERT')) return 'EXPERT';
+  if (upper.includes('EXPERT') || upper === 'DIODE' || upper === 'ERBIUM') return 'EXPERT';
   if (upper.includes('CUSTOM') || upper.includes('FAVORITE')) return 'CUSTOM';
   return 'CONSERVATIVE';
 }
@@ -163,9 +167,15 @@ function normalizeHandpieceId(
     mapped = 'R21';
   } else if (s.includes('MARCCO') && s.includes('LA')) {
     mapped = 'MarcCo-S-LA';
-  } else if (s.includes('MARCCO') && (s.includes('-M') || s.endsWith(' M'))) {
+  } else if (
+    s.includes('MARCCO') &&
+    (s.includes('-M') || s.includes('_M') || s.endsWith(' M'))
+  ) {
     mapped = 'MarcCo-M';
-  } else if (s.includes('MARCCO') && (s.includes('-L') || s.endsWith(' L'))) {
+  } else if (
+    s.includes('MARCCO') &&
+    (s.includes('-L') || s.includes('_L') || s.endsWith(' L'))
+  ) {
     mapped = 'MarcCo-L';
   } else if (s.includes('MARCCO')) {
     mapped = 'MarcCo-S';
@@ -263,11 +273,17 @@ function parseRfc4180Csv(text: string): string[][] {
 }
 
 interface RawFotonaRecord {
+  source_file?: unknown;
+  record_type?: unknown;
   category?: unknown;
   treatment_name?: unknown;
   treatmentName?: unknown;
   name?: unknown;
+  step_or_preset_name?: unknown;
+  step_ordinal_in_treatment?: unknown;
+  treatment_procedureUID?: unknown;
   procedureUID?: unknown;
+  defaultProcedure?: unknown;
   preset_type?: unknown;
   presetType?: unknown;
   displayedString?: unknown;
@@ -278,6 +294,9 @@ interface RawFotonaRecord {
   wavelength?: unknown;
   defaultEnergy?: unknown;
   energy?: unknown;
+  defaultPower?: unknown;
+  power?: unknown;
+  powerW?: unknown;
   defaultRepetition?: unknown;
   frequencyHz?: unknown;
   repetition?: unknown;
@@ -290,6 +309,9 @@ interface RawFotonaRecord {
   handpieceId?: unknown;
   defaultSpotSize?: unknown;
   spotSize?: unknown;
+  defaultFiberTypeIndex?: unknown;
+  defaultCavityDepthIndex?: unknown;
+  defaultCavitySizeIndex?: unknown;
   defaultAirLevel?: unknown;
   airLevel?: unknown;
   defaultWaterLevel?: unknown;
@@ -303,6 +325,34 @@ interface RawFotonaRecord {
   enabledInMenu?: unknown;
   indication?: unknown;
   clinicalNote?: unknown;
+}
+
+function parseRSweepsConfigFromRecord(rec: RawFotonaRecord): RSweepsConfig {
+  const sub = String(rec.defaultSubpulseUID ?? '').trim().toUpperCase();
+  const match = sub.match(/R_SWEEPS_(UPPER|LOWER)_(\d)/);
+  const arch: 'Up' | 'Lo' = match?.[1] === 'LOWER' ? 'Lo' : 'Up';
+  const tooth = match ? Math.min(7, Math.max(1, Number(match[2]))) : 1;
+
+  const sizeIdx = parseNum(rec.defaultCavitySizeIndex, 1);
+  const size: RSweepsConfig['size'] =
+    sizeIdx === 0 ? 'Small' : sizeIdx === 2 ? 'Large' : 'Medium';
+
+  const depthIdx = parseNum(rec.defaultCavityDepthIndex, 1);
+  const depth: RSweepsConfig['depth'] =
+    depthIdx === 0 ? 'Shallow' : depthIdx === 2 ? 'Deep' : 'Medium';
+
+  const fiberIdx = parseNum(rec.defaultFiberTypeIndex, arch === 'Lo' && tooth <= 3 ? 0 : 1);
+  const fiber: RSweepsConfig['fiber'] =
+    fiberIdx === 0 ? 'Flat 300' : fiberIdx === 2 ? 'Radial 400' : 'Flat 400';
+
+  return {
+    arch,
+    tooth,
+    side: 'L',
+    size,
+    fiber,
+    depth,
+  };
 }
 
 function buildSettingsFromFotonaRecord(
@@ -332,7 +382,23 @@ function buildSettingsFromFotonaRecord(
   );
   const frequencyHz = Math.min(rawWavelength === 'Er:YAG' ? 50 : 100, rawFreq);
 
-  const rawEnergyVal = parseNum(rec.defaultEnergy ?? rec.energy, 100);
+  const hasEnergyToken =
+    !isMissingToken(rec.defaultEnergy) || !isMissingToken(rec.energy);
+  const energyToken = !isMissingToken(rec.defaultEnergy)
+    ? rec.defaultEnergy
+    : rec.energy;
+  const hasPowerToken =
+    !isMissingToken(rec.defaultPower) ||
+    !isMissingToken(rec.power) ||
+    !isMissingToken(rec.powerW);
+  const powerToken = !isMissingToken(rec.defaultPower)
+    ? rec.defaultPower
+    : !isMissingToken(rec.power)
+    ? rec.power
+    : rec.powerW;
+
+  const rawEnergyVal = hasEnergyToken ? parseNum(energyToken, 100) : 100;
+  const rawPowerVal = hasPowerToken ? parseNum(powerToken, 1000) : undefined;
   const rawSpotMm = parseNum(rec.defaultSpotSize ?? rec.spotSize, 0);
   const spotDiameterMm =
     rawSpotMm > 0 && hp?.availableSpotSizesMm?.length
@@ -355,27 +421,40 @@ function buildSettingsFromFotonaRecord(
   const timerEnabled = parseBool(rec.timerEnabled, false);
   const timerSec = Math.max(0, Math.round(parseNum(rec.defaultTimerValue ?? rec.timerSec, 60)));
 
-  const metric: EnergyDisplayMetric =
-    hp?.defaultMetric ?? (rawWavelength === 'Nd:YAG' ? 'W' : 'mJ');
+  const isRSweeps = pulseMode === 'R-SWEEPS';
+  const metric: EnergyDisplayMetric = isRSweeps
+    ? 'mW'
+    : hp?.defaultMetric ?? (rawWavelength === 'Nd:YAG' ? 'W' : 'mJ');
 
   let energyMj = 100;
   let powerW = 1.5;
   let fluenceJcm2: number | undefined;
   let irradianceWcm2: number | undefined;
+  let rSweepsConfig: RSweepsConfig | undefined;
 
-  if (rawWavelength === 'Nd:YAG') {
-    // Fotona Nd:YAG defaultEnergy is normally in mW (e.g. 1000 -> 1.0 W, 4000 -> 4.0 W)
-    powerW = rawEnergyVal >= 25 ? Number((rawEnergyVal / 1000).toFixed(3)) : rawEnergyVal;
+  if (isRSweeps) {
+    rSweepsConfig = parseRSweepsConfigFromRecord(rec);
+    const rsParams = computeRSweepsParams(rSweepsConfig, Math.min(20, frequencyHz));
+    powerW = rsParams.powerW;
+    energyMj = rsParams.energyMj;
+  } else if (rawWavelength === 'Nd:YAG') {
+    // Fotona Nd:YAG / 1064 diode stores mW in defaultPower (when defaultEnergy is blank) or defaultEnergy
+    const sourceVal = hasEnergyToken
+      ? rawEnergyVal
+      : rawPowerVal !== undefined
+      ? rawPowerVal
+      : 1000;
+    powerW = sourceVal >= 25 ? Number((sourceVal / 1000).toFixed(3)) : sourceVal;
     const pulsesPerSec = Math.max(0.5, frequencyHz);
     energyMj = Number(((powerW * 1000) / pulsesPerSec).toFixed(1));
     if (metric === 'W/cm2') {
       irradianceWcm2 = Number(computeIrradianceWcm2(powerW, effectiveSpotMm).toFixed(2));
     } else if (metric === 'J/cm2') {
       fluenceJcm2 =
-        rawEnergyVal >= 500
-          ? Number((rawEnergyVal / 1000).toFixed(1))
-          : rawEnergyVal > 0 && rawEnergyVal <= 200
-          ? rawEnergyVal
+        sourceVal >= 500
+          ? Number((sourceVal / 1000).toFixed(1))
+          : sourceVal > 0 && sourceVal <= 200
+          ? sourceVal
           : Number(computeFluenceJcm2(energyMj, effectiveSpotMm).toFixed(1));
       powerW = computePowerWFromFluence(fluenceJcm2, effectiveSpotMm, frequencyHz, false);
     }
@@ -390,8 +469,15 @@ function buildSettingsFromFotonaRecord(
     }
     energyMj = Number((fluenceJcm2 * areaCm2 * 1000).toFixed(1));
     powerW = computePowerWFromFluence(fluenceJcm2, effectiveSpotMm, frequencyHz, dualPulse);
-  } else {
+  } else if (hasEnergyToken) {
     energyMj = Math.max(5, rawEnergyVal);
+    powerW = computePowerW(energyMj, frequencyHz, dualPulse);
+  } else if (rawPowerVal !== undefined) {
+    powerW = rawPowerVal >= 25 ? Number((rawPowerVal / 1000).toFixed(3)) : rawPowerVal;
+    const pulses = Math.max(1, frequencyHz) * (dualPulse ? 2 : 1);
+    energyMj = Math.max(5, Math.round((powerW * 1000) / pulses));
+  } else {
+    energyMj = 100;
     powerW = computePowerW(energyMj, frequencyHz, dualPulse);
   }
 
@@ -408,8 +494,11 @@ function buildSettingsFromFotonaRecord(
     irradianceWcm2,
     centerDialMetric: metric,
     dualPulse: dualPulse || undefined,
-    frequencyHz,
-    maxFrequencyHz: rawWavelength === 'Er:YAG' ? 50 : 100,
+    frequencyHz: isRSweeps ? Math.min(20, frequencyHz) : frequencyHz,
+    maxFrequencyHz: isRSweeps ? 20 : rawWavelength === 'Er:YAG' ? 50 : 100,
+    maxEnergyMj: isRSweeps ? 30 : undefined,
+    maxPowerMw: isRSweeps ? 900 : undefined,
+    midPowerMw: isRSweeps ? 600 : undefined,
     timerSec,
     timerEnabled,
     airLevel,
@@ -418,17 +507,39 @@ function buildSettingsFromFotonaRecord(
     waterEnabled,
     sprayEnabled: airEnabled || waterEnabled,
     aimingBeam: 4,
-    handpieceId: hp?.id ?? handpieceId,
+    handpieceId: isRSweeps ? 'H14-N' : hp?.id ?? handpieceId,
     spotDiameterMm,
-    tipDiameterUm:
-      hp?.type === 'Fiber-tip' ? Math.round(hp.spotDiameterMm * 1000) : undefined,
-    subpulseLabel: subpulseStr,
+    tipDiameterUm: isRSweeps
+      ? rSweepsConfig?.fiber === 'Flat 300'
+        ? 300
+        : 400
+      : hp?.type === 'Fiber-tip'
+      ? Math.round(hp.spotDiameterMm * 1000)
+      : undefined,
+    rSweepsConfig,
+    subpulseLabel: isRSweeps ? undefined : subpulseStr,
   };
 
+  const targetHp = isRSweeps
+    ? handpieces.find((h) => h.id === 'H14-N') ?? hp
+    : hp;
+
   return {
-    settings: syncSettingsPowerAndEnergy(base, hp),
+    settings: syncSettingsPowerAndEnergy(base, targetHp),
     rawWavelength,
   };
+}
+
+function getSourceFilePriority(sourceFile: string): number {
+  const upper = sourceFile.trim().toUpperCase();
+  if (!upper) return 10;
+  if (upper.startsWith('C0101')) return 1;
+  if (upper.startsWith('C0102')) return 2;
+  if (upper.startsWith('C0301')) return 3;
+  if (upper.startsWith('C0302')) return 4;
+  if (upper.startsWith('C0201')) return 5;
+  if (upper.startsWith('C0202')) return 6;
+  return 8;
 }
 
 function groupFotonaRecordsToProtocols(
@@ -445,9 +556,11 @@ function groupFotonaRecordsToProtocols(
 
   interface GroupBucket {
     uid: string;
+    dedupKey: string;
+    sourcePriority: number;
     name: string;
     category: ProtocolCategory;
-    records: Array<{ sortIndex: number; rec: RawFotonaRecord }>;
+    records: Array<{ sortIndex: number; rowOrder: number; rec: RawFotonaRecord }>;
   }
 
   const groups = new Map<string, GroupBucket>();
@@ -467,32 +580,125 @@ function groupFotonaRecordsToProtocols(
       continue;
     }
 
+    const rawCatUpper = String(rec.category ?? '').trim().toUpperCase();
     const category = normalizeCategory(rec.category);
-    const uidRaw = String(rec.procedureUID ?? '').trim();
-    const key =
-      uidRaw && uidRaw !== '(missing)' && uidRaw !== '(empty)'
-        ? `${category}::${uidRaw}`
-        : `${category}::${rawName.toLowerCase()}`;
+    const displayName =
+      (rawCatUpper === 'DIODE' || rawCatUpper === 'ERBIUM') &&
+      rawName.toLowerCase() === 'procedure 1'
+        ? `${rawCatUpper === 'DIODE' ? 'Diode' : 'Erbium'} ${rawName}`
+        : rawName;
+    const sourceFile = String(rec.source_file ?? '').trim();
+    const uidRaw = String(
+      rec.treatment_procedureUID ?? rec.procedureUID ?? ''
+    ).trim();
+    const hasUid = Boolean(uidRaw && uidRaw !== '(missing)' && uidRaw !== '(empty)');
+    const dedupKey = `${category}::${displayName.toLowerCase()}`;
+    const key = sourceFile
+      ? `${sourceFile}::${hasUid ? uidRaw : dedupKey}`
+      : hasUid
+      ? `${category}::${uidRaw}`
+      : dedupKey;
 
-    const sortIndex = parseNum(rec.menuSortIndex, idx);
+    const sortIndex = parseNum(
+      rec.step_ordinal_in_treatment ?? rec.menuSortIndex,
+      idx
+    );
     let bucket = groups.get(key);
     if (!bucket) {
-      bucket = { uid: key, name: rawName, category, records: [] };
+      bucket = {
+        uid: key,
+        dedupKey,
+        sourcePriority: getSourceFilePriority(sourceFile),
+        name: displayName,
+        category,
+        records: [],
+      };
       groups.set(key, bucket);
     }
-    bucket.records.push({ sortIndex, rec });
+    bucket.records.push({ sortIndex, rowOrder: idx, rec });
+  }
+
+  // When a multi-configuration Fotona CSV contains identical procedures across
+  // hardware bundles (e.g. C0101 vs C0201 vs C0301), keep only the primary bundle
+  // per category + treatment_name so they don't duplicate or merge into extra steps.
+  const bestBucketByName = new Map<string, GroupBucket>();
+  for (const bucket of groups.values()) {
+    const existing = bestBucketByName.get(bucket.dedupKey);
+    if (!existing) {
+      bestBucketByName.set(bucket.dedupKey, bucket);
+      continue;
+    }
+    if (bucket.sourcePriority < existing.sourcePriority) {
+      skippedCount += existing.records.length;
+      bestBucketByName.set(bucket.dedupKey, bucket);
+    } else if (
+      bucket.sourcePriority === existing.sourcePriority &&
+      bucket.records.length > existing.records.length
+    ) {
+      skippedCount += existing.records.length;
+      bestBucketByName.set(bucket.dedupKey, bucket);
+    } else {
+      skippedCount += bucket.records.length;
+    }
   }
 
   const protocols: LaserProtocol[] = [];
   let seq = 0;
 
-  for (const bucket of groups.values()) {
-    bucket.records.sort((a, b) => a.sortIndex - b.sortIndex);
+  for (const bucket of bestBucketByName.values()) {
+    bucket.records.sort((a, b) =>
+      a.sortIndex !== b.sortIndex ? a.sortIndex - b.sortIndex : a.rowOrder - b.rowOrder
+    );
+
+    // Filter alternative wavelength variants within each sub-step:
+    // If a sub-step (or unnamed treatment) has at least one row with defaultProcedure === true,
+    // keep the default row(s) rather than turning alternative wavelengths into sequential steps.
+    const subStepMap = new Map<
+      string,
+      Array<{ sortIndex: number; rowOrder: number; rec: RawFotonaRecord }>
+    >();
+    for (const item of bucket.records) {
+      const subName = !isMissingToken(item.rec.step_or_preset_name)
+        ? String(item.rec.step_or_preset_name).trim().toLowerCase()
+        : !isMissingToken(item.rec.displayedString)
+        ? String(item.rec.displayedString).trim().toLowerCase()
+        : '__unnamed__';
+      const list = subStepMap.get(subName) ?? [];
+      list.push(item);
+      subStepMap.set(subName, list);
+    }
+
+    const filteredItems: Array<{ sortIndex: number; rowOrder: number; rec: RawFotonaRecord }> = [];
+    for (const list of subStepMap.values()) {
+      const defaults = list.filter((it) =>
+        it.rec.defaultProcedure !== undefined && parseBool(it.rec.defaultProcedure, false)
+      );
+      let chosen = defaults.length > 0 ? defaults : list;
+
+      // Collapse R-SWEEPS tooth-selector rows (R_SWEEPS_LOWER_3..UPPER_1) into a single
+      // preset entry, since tooth selection is handled interactively by the R-SWEEPS modal.
+      const rSweepsItems = chosen.filter((it) => {
+        const subUid = String(it.rec.defaultSubpulseUID ?? '').toUpperCase();
+        const pUid = String(it.rec.defaultPulseUID ?? it.rec.pulseMode ?? '').toUpperCase();
+        return subUid.startsWith('R_SWEEPS') || pUid.includes('R_SWEEPS') || pUid.includes('R-SWEEPS');
+      });
+      if (rSweepsItems.length > 1) {
+        const upper1 = rSweepsItems.find((it) =>
+          String(it.rec.defaultSubpulseUID ?? '').toUpperCase().includes('UPPER_1')
+        );
+        chosen = [upper1 ?? rSweepsItems[0]];
+      }
+
+      filteredItems.push(...chosen);
+    }
+    filteredItems.sort((a, b) =>
+      a.sortIndex !== b.sortIndex ? a.sortIndex - b.sortIndex : a.rowOrder - b.rowOrder
+    );
 
     const parsedSteps: ProtocolStep[] = [];
     let stepIdx = 0;
 
-    for (const item of bucket.records) {
+    for (const item of filteredItems) {
       const { rec } = item;
       const { settings: rawSettings, rawWavelength } = buildSettingsFromFotonaRecord(
         rec,
@@ -501,8 +707,7 @@ function groupFotonaRecordsToProtocols(
       );
 
       if (rawWavelength === 'Nd:YAG' && !supportsNd) {
-        if (bucket.records.length > 1) {
-          // Drop Nd:YAG-only steps inside multi-step treatments when importing to SkyPulse
+        if (filteredItems.length > 1) {
           adaptedCount++;
           continue;
         }
@@ -519,7 +724,9 @@ function groupFotonaRecordsToProtocols(
       }
 
       stepIdx++;
-      const stepLabelRaw = !isMissingToken(rec.displayedString)
+      const stepLabelRaw = !isMissingToken(rec.step_or_preset_name)
+        ? String(rec.step_or_preset_name).trim()
+        : !isMissingToken(rec.displayedString)
         ? String(rec.displayedString).trim()
         : !isMissingToken(rec.menuString)
         ? String(rec.menuString).trim()
@@ -548,7 +755,7 @@ function groupFotonaRecordsToProtocols(
     const first = parsedSteps[0].settings;
     const hp = handpieces.find((h) => h.id === first.handpieceId);
     const allowedIds = Array.from(new Set(parsedSteps.map((st) => st.settings.handpieceId)));
-    const firstRec = bucket.records[0].rec;
+    const firstRec = filteredItems[0].rec;
 
     protocols.push({
       id,
@@ -568,6 +775,8 @@ function groupFotonaRecordsToProtocols(
             ? `${(first.irradianceWcm2 ?? 0).toFixed(2)} W/cm²`
             : first.centerDialMetric === 'W'
             ? `${first.powerW.toFixed(2)} W`
+            : first.centerDialMetric === 'mW'
+            ? `${Math.round(first.powerW * 1000)} mW`
             : `${Math.round(first.energyMj)} mJ`
         } @ ${first.frequencyHz} Hz (${formatPowerReadout(first.powerW)}).`,
       settings: first,
@@ -584,7 +793,7 @@ function groupFotonaRecordsToProtocols(
   }
   if (clampedCount > 0) {
     warnings.push(
-      `${clampedCount} step(s) exceeded ${profile.name} hardware limits (${profile.maxPowerErW} W / ${profile.maxFrequencyErHz} Hz) and were safely capped.`
+      `${clampedCount} step(s) exceeded ${profile.name} hardware limits (${profile.maxPowerErW} W Er:YAG / ${profile.maxPowerNdW} W 1064 nm) and were safely capped.`
     );
   }
 

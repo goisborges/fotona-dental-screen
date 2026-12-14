@@ -142,15 +142,18 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
     clickAction?: 'open-settings' | 'go-treatment' | 'close-settings';
   } | null>(null);
   const [showSaveModal, setShowSaveModal] = useState(false);
-  const [showRSweepsModal, setShowRSweepsModal] = useState(false);
-  const [rSweepsDraft, setRSweepsDraft] = useState<RSweepsConfig>({
+  const DEFAULT_R_SWEEPS_CONFIG: RSweepsConfig = {
     arch: 'Up',
     tooth: 1,
     side: 'L',
     size: 'Medium',
     fiber: 'Flat 400',
     depth: 'Medium',
-  });
+  };
+  const [showRSweepsModal, setShowRSweepsModal] = useState(false);
+  const [rSweepsDraft, setRSweepsDraft] = useState<RSweepsConfig>(
+    DEFAULT_R_SWEEPS_CONFIG
+  );
   const [customName, setCustomName] = useState('');
   const [customIndication, setCustomIndication] = useState('');
   const [customNote, setCustomNote] = useState('');
@@ -180,7 +183,14 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
   } | null>(null);
 
   useEffect(() => {
-    setShowRSweepsModal(false);
+    const initial = activeProtocol.steps?.[0]?.settings ?? activeProtocol.settings;
+    if (initial.pulseMode === 'R-SWEEPS') {
+      setRSweepsDraft(initial.rSweepsConfig ?? DEFAULT_R_SWEEPS_CONFIG);
+      setShowRSweepsModal(true);
+    } else {
+      setShowRSweepsModal(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeProtocol.id]);
 
   useEffect(() => {
@@ -282,8 +292,15 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
   const effectiveSpotMm = getEffectiveSpotMm(settings, currentHandpiece);
   const effectiveAreaCm2 = computeSpotAreaCm2(effectiveSpotMm);
 
-  const maxPowerMw = settings.maxPowerMw ?? 600;
-  const midPowerMw = settings.midPowerMw ?? Math.round(maxPowerMw / 2);
+  const activeRSweepsConfig =
+    settings.rSweepsConfig ??
+    (settings.pulseMode === 'R-SWEEPS' ? DEFAULT_R_SWEEPS_CONFIG : undefined);
+
+  const maxPowerMw =
+    settings.maxPowerMw ?? (settings.pulseMode === 'R-SWEEPS' ? 900 : 600);
+  const midPowerMw =
+    settings.midPowerMw ??
+    (settings.pulseMode === 'R-SWEEPS' ? 600 : Math.round(maxPowerMw / 2));
   const currentPowerMw = Math.round(settings.powerW * 1000);
 
   const scaleMaxPowerW = Math.min(modelMaxPowerW, settings.scaleMaxPowerW ?? 10);
@@ -415,7 +432,7 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
     }
     const pct = Math.min(1, Math.max(0, offset / 260));
     if (isMwMetric) {
-      const capMw = settings.rSweepsConfig ? maxPowerMw : midPowerMw;
+      const capMw = activeRSweepsConfig ? maxPowerMw : midPowerMw;
       const nextMw = Math.min(
         capMw,
         Math.max(15, Math.round((pct * maxPowerMw) / 15) * 15)
@@ -879,8 +896,9 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
   };
 
   const openRSweepsModal = () => {
-    if (!settings.rSweepsConfig) return;
-    setRSweepsDraft({ ...settings.rSweepsConfig });
+    const cfg = activeRSweepsConfig;
+    if (!cfg) return;
+    setRSweepsDraft({ ...cfg });
     setShowRSweepsModal(true);
   };
 
@@ -891,6 +909,11 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
     );
     onUpdateSettings({
       rSweepsConfig: { ...rSweepsDraft },
+      centerDialMetric: 'mW',
+      maxPowerMw: 900,
+      midPowerMw: 600,
+      maxEnergyMj: 30,
+      maxFrequencyHz: 20,
       powerW,
       energyMj,
       tipDiameterUm,
@@ -1366,6 +1389,15 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
                               onClick={() => {
                                 onSelectProtocol(proc);
                                 setScreenView('treatment');
+                                const firstStepSettings =
+                                  proc.steps?.[0]?.settings ?? proc.settings;
+                                if (firstStepSettings.pulseMode === 'R-SWEEPS') {
+                                  setRSweepsDraft(
+                                    firstStepSettings.rSweepsConfig ??
+                                      DEFAULT_R_SWEEPS_CONFIG
+                                  );
+                                  setShowRSweepsModal(true);
+                                }
                               }}
                               className={`flex-1 text-left px-4 py-2.5 rounded text-[18px] leading-snug transition-colors ${
                                 isCurrent
@@ -1644,16 +1676,16 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
                     )}
                   </button>
 
-                  {settings.rSweepsConfig ? (
+                  {activeRSweepsConfig ? (
                     <button
                       type="button"
                       onClick={openRSweepsModal}
                       title="Configure R-SWEEPS tooth, canal size, fiber, and depth"
                       className="w-full absolute top-full right-0 z-20 bg-[#135CA8] hover:bg-[#1769BF] text-white text-[12px] font-medium px-3 py-1.5 text-center whitespace-nowrap shadow-sm transition-colors border-t border-white/25"
                     >
-                      {settings.rSweepsConfig.arch} {settings.rSweepsConfig.tooth} |{' '}
-                      {settings.rSweepsConfig.size} | {settings.rSweepsConfig.fiber} |{' '}
-                      {settings.rSweepsConfig.depth}
+                      {activeRSweepsConfig.arch} {activeRSweepsConfig.tooth} |{' '}
+                      {activeRSweepsConfig.size} | {activeRSweepsConfig.fiber} |{' '}
+                      {activeRSweepsConfig.depth}
                     </button>
                   ) : currentHandpiece.availableSpotSizesMm &&
                     currentHandpiece.availableSpotSizesMm.length > 0 ? (
@@ -1830,6 +1862,30 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
                                   dualPulse: nextDualPulse || undefined,
                                   energyMj: nextEnergyMj,
                                 });
+                                setActivePopover(null);
+                                return;
+                              }
+                              if (nextMode === 'R-SWEEPS') {
+                                const cfg =
+                                  settings.rSweepsConfig ?? DEFAULT_R_SWEEPS_CONFIG;
+                                const freq = Math.min(20, settings.frequencyHz);
+                                const rsParams = computeRSweepsParams(cfg, freq);
+                                onUpdateSettings({
+                                  pulseMode: nextMode,
+                                  dualPulse: true,
+                                  centerDialMetric: 'mW',
+                                  maxPowerMw: 900,
+                                  midPowerMw: 600,
+                                  maxEnergyMj: 30,
+                                  maxFrequencyHz: 20,
+                                  frequencyHz: freq,
+                                  rSweepsConfig: cfg,
+                                  powerW: rsParams.powerW,
+                                  energyMj: rsParams.energyMj,
+                                  tipDiameterUm: rsParams.tipDiameterUm,
+                                });
+                                setRSweepsDraft(cfg);
+                                setShowRSweepsModal(true);
                                 setActivePopover(null);
                                 return;
                               }
@@ -2738,7 +2794,7 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
             </div>
 
             {/* R-SWEEPS Tooth/Size/Fiber/Depth Configuration Overlay inside Screen */}
-            {showRSweepsModal && settings.rSweepsConfig && (
+            {showRSweepsModal && activeRSweepsConfig && (
               <div
                 className="absolute inset-x-0 top-[134px] bottom-0 z-30 flex items-center justify-center bg-[#F3F5F7]/75 px-4 py-1.5"
                 role="dialog"
@@ -2785,6 +2841,12 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
                                   ...prev,
                                   tooth: t.n,
                                   side: 'L',
+                                  size: 'Medium',
+                                  depth: 'Medium',
+                                  fiber:
+                                    prev.arch === 'Lo' && t.n <= 3
+                                      ? 'Flat 300'
+                                      : 'Flat 400',
                                 }))
                               }
                               className="cursor-pointer"
@@ -2811,6 +2873,12 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
                                   ...prev,
                                   tooth: t.n,
                                   side: 'R',
+                                  size: 'Medium',
+                                  depth: 'Medium',
+                                  fiber:
+                                    prev.arch === 'Lo' && t.n <= 3
+                                      ? 'Flat 300'
+                                      : 'Flat 400',
                                 }))
                               }
                               className="cursor-pointer"
@@ -2842,7 +2910,13 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
                         fill={rSweepsDraft.arch === 'Up' ? '#1E242B' : '#94A3B8'}
                         className="cursor-pointer"
                         onClick={() =>
-                          setRSweepsDraft((prev) => ({ ...prev, arch: 'Up' }))
+                          setRSweepsDraft((prev) => ({
+                            ...prev,
+                            arch: 'Up',
+                            size: 'Medium',
+                            depth: 'Medium',
+                            fiber: 'Flat 400',
+                          }))
                         }
                       >
                         UPPER
@@ -2856,7 +2930,13 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
                         fill={rSweepsDraft.arch === 'Lo' ? '#1E242B' : '#94A3B8'}
                         className="cursor-pointer"
                         onClick={() =>
-                          setRSweepsDraft((prev) => ({ ...prev, arch: 'Lo' }))
+                          setRSweepsDraft((prev) => ({
+                            ...prev,
+                            arch: 'Lo',
+                            size: 'Medium',
+                            depth: 'Medium',
+                            fiber: prev.tooth <= 3 ? 'Flat 300' : 'Flat 400',
+                          }))
                         }
                       >
                         LOWER

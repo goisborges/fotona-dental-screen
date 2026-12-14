@@ -50,6 +50,7 @@ const CUSTOM_PRESETS_KEY = 'lightwalker_custom_presets_v1';
 const PROTOCOLS_CATALOG_KEY = 'lightwalker_protocols_catalog_v1';
 const HANDPIECES_CATALOG_KEY = 'lightwalker_handpieces_catalog_v1';
 const CATALOG_MIGRATION_V3_KEY = 'lightwalker_catalog_migration_v3';
+const SKYPULSE_DIODE_MIGRATION_V1_KEY = 'lightwalker_skypulse_diode_migration_v1';
 const SYSTEM_SETTINGS_KEY = 'lightwalker_system_settings_v1';
 
 function createDefaultSystemSettings(): SystemSettings {
@@ -136,6 +137,15 @@ function loadModelHandpieces(modelId: LaserModelId): HandpieceSpec[] {
       }
     }
 
+    if (modelId === 'skypulse') {
+      const migratedDiode =
+        localStorage.getItem(SKYPULSE_DIODE_MIGRATION_V1_KEY) === '1';
+      if (!migratedDiode) {
+        const customHps = parsed.filter((hp) => !defaultMap.has(hp.id));
+        return [...defaults, ...customHps];
+      }
+    }
+
     return parsed.map((hp) => {
       const builtIn = defaultMap.get(hp.id);
       if (!builtIn) return hp;
@@ -203,6 +213,20 @@ function loadModelProtocols(
             ];
           }
         }
+        if (modelId === 'skypulse') {
+          const migratedDiode =
+            localStorage.getItem(SKYPULSE_DIODE_MIGRATION_V1_KEY) === '1';
+          const hasImportMeta = Boolean(localStorage.getItem(keys.importMeta));
+          if (!migratedDiode && !hasImportMeta) {
+            const customOrUserAdded = parsed.filter(
+              (p) => p.isCustom || !defaultMap.has(p.id)
+            );
+            return [
+              ...defaults.map(normalizeProto),
+              ...customOrUserAdded.map(normalizeProto),
+            ];
+          }
+        }
         return parsed.map(normalizeProto);
       }
     }
@@ -231,7 +255,11 @@ function getModelSummary(modelId: LaserModelId): ModelSummaryInfo {
     if (!raw && modelId === 'lightwalker-ii') {
       raw = localStorage.getItem(PROTOCOLS_CATALOG_KEY);
     }
-    if (raw) {
+    const skipStaleSkyPulseCache =
+      modelId === 'skypulse' &&
+      !hasImportMeta &&
+      localStorage.getItem(SKYPULSE_DIODE_MIGRATION_V1_KEY) !== '1';
+    if (raw && !skipStaleSkyPulseCache) {
       const parsed = JSON.parse(raw) as LaserProtocol[];
       if (Array.isArray(parsed) && parsed.length > 0) {
         return {
@@ -340,6 +368,8 @@ export default function App() {
       if (activeModelId === 'lightwalker-ii') {
         localStorage.setItem(PROTOCOLS_CATALOG_KEY, JSON.stringify(protocols));
         localStorage.setItem(CATALOG_MIGRATION_V3_KEY, '1');
+      } else if (activeModelId === 'skypulse') {
+        localStorage.setItem(SKYPULSE_DIODE_MIGRATION_V1_KEY, '1');
       }
     } catch {
       // Ignore storage quota errors
@@ -353,6 +383,8 @@ export default function App() {
       if (activeModelId === 'lightwalker-ii') {
         localStorage.setItem(HANDPIECES_CATALOG_KEY, JSON.stringify(handpieces));
         localStorage.setItem(CATALOG_MIGRATION_V3_KEY, '1');
+      } else if (activeModelId === 'skypulse') {
+        localStorage.setItem(SKYPULSE_DIODE_MIGRATION_V1_KEY, '1');
       }
     } catch {
       // Ignore storage quota errors

@@ -19,47 +19,26 @@ import {
   PulseMode,
 } from '../types/laser';
 
-const SKYPULSE_CATEGORIES: ProtocolCategory[] = [
-  'CONSERVATIVE',
-  'DESENSITIZATION',
-  'PERIODONTICS',
-  'ENDODONTICS',
-  'CERAMIC DEBONDING',
-  'ORAL SURGERY',
-  'IMPLANTOLOGY',
-  'DENTAL AESTHETIC',
-  'EXPERT',
-];
-
-const SKYPULSE_HANDPIECE_IDS = [
-  'H02',
-  'H14',
-  'H14-N',
-  'SWEEPS',
-  'R17-N',
-  'R15-N',
-];
-
 export const LASER_MODEL_PROFILES: Record<LaserModelId, LaserModelProfile> = {
   skypulse: {
     id: 'skypulse',
     name: 'SkyPulse',
     screenTitle: 'SkyPulse®',
     bezelTitle: 'SkyPulse Interface',
-    subtitle: 'Compact Portable Er:YAG Dental Laser',
+    subtitle: 'Portable Er:YAG + 1064 nm Diode Module',
     description:
-      'Portable 2940 nm Er:YAG system with SSP, USP, QSP, and SWEEPS® photoacoustic streaming.',
-    wavelengths: ['Er:YAG'],
-    erPulseModes: ['QSP', 'USP', 'SSP', 'MSP', 'SP', 'LP', 'VLP', 'SWEEPS', 'R-SWEEPS'],
-    ndPulseModes: [],
+      'Portable 2940 nm Er:YAG (4.2 W / 40 Hz) with optional 1064 nm module (up to 32 W), SWEEPS® streaming, and full dual-wavelength presets.',
+    wavelengths: ['Er:YAG', 'Nd:YAG'],
+    erPulseModes: [...ER_YAG_MODES],
+    ndPulseModes: [...ND_YAG_MODES],
     maxPowerErW: 4.2,
-    maxPowerNdW: 0,
+    maxPowerNdW: 32,
     maxEnergyErMj: 400,
-    maxEnergyNdMj: 0,
+    maxEnergyNdMj: 300,
     maxFrequencyErHz: 40,
-    maxFrequencyNdHz: 0,
-    compatibleHandpieceIds: SKYPULSE_HANDPIECE_IDS,
-    categories: SKYPULSE_CATEGORIES,
+    maxFrequencyNdHz: 100,
+    compatibleHandpieceIds: HANDPIECES.map((h) => h.id),
+    categories: [...LIGHTWALKER_CATEGORIES],
   },
   'lightwalker-ii': {
     id: 'lightwalker-ii',
@@ -265,7 +244,8 @@ export function getDefaultProtocolsForModel(
     }));
   }
 
-  // SkyPulse: Er:YAG-only categories & steps clamped to 4.2 W / 40 Hz / 400 mJ
+  // SkyPulse: Er:YAG (4.2 W / 40 Hz / 400 mJ) + optional 1064 nm module (32 W / 100 Hz / 300 mJ)
+  // Keep Nd:YAG treatments and steps enabled by default while clamping each step to SkyPulse limits.
   const allowedCats = new Set(profile.categories);
   const allowedHpIds = new Set(hpList.map((h) => h.id));
   const result: LaserProtocol[] = [];
@@ -274,44 +254,42 @@ export function getDefaultProtocolsForModel(
     if (!allowedCats.has(proto.category)) continue;
 
     if (proto.steps && proto.steps.length > 0) {
-      const erSteps = proto.steps
-        .filter((st) => st.settings.wavelength === 'Er:YAG')
-        .map((st, idx) => {
-          const clamped = clampSettingsToModel(st.settings, profile, hpList);
-          const filteredAllowed = st.allowedHandpieceIds?.filter((id) =>
-            allowedHpIds.has(id)
-          );
-          return {
-            ...st,
-            stepNumber: idx + 1,
-            settings: clamped,
-            allowedHandpieceIds:
-              filteredAllowed && filteredAllowed.length > 0
-                ? filteredAllowed
-                : undefined,
-          };
-        });
-      if (erSteps.length === 0) continue;
+      const clampedSteps = proto.steps.map((st, idx) => {
+        const clamped = clampSettingsToModel(st.settings, profile, hpList);
+        const filteredAllowed = st.allowedHandpieceIds?.filter((id) =>
+          allowedHpIds.has(id)
+        );
+        return {
+          ...st,
+          stepNumber: idx + 1,
+          settings: clamped,
+          allowedHandpieceIds:
+            filteredAllowed && filteredAllowed.length > 0
+              ? filteredAllowed
+              : undefined,
+        };
+      });
       const filteredProtoAllowed = proto.allowedHandpieceIds?.filter((id) =>
         allowedHpIds.has(id)
       );
       result.push({
         ...proto,
-        settings: erSteps[0].settings,
+        settings: clampedSteps[0].settings,
         allowedHandpieceIds:
           filteredProtoAllowed && filteredProtoAllowed.length > 0
             ? filteredProtoAllowed
             : undefined,
-        steps: erSteps.length > 1 ? erSteps : undefined,
+        steps: clampedSteps.length > 1 ? clampedSteps : undefined,
         clinicalNote:
           proto.category === 'EXPERT'
-            ? 'SkyPulse® Er:YAG Expert mode — unrestricted access up to 4.2 W and 40 Hz.'
+            ? proto.settings.wavelength === 'Nd:YAG'
+              ? 'SkyPulse® 1064 nm Expert mode — unrestricted access up to 32 W.'
+              : 'SkyPulse® Er:YAG Expert mode — unrestricted access up to 4.2 W and 40 Hz.'
             : proto.clinicalNote,
       });
       continue;
     }
 
-    if (proto.settings.wavelength !== 'Er:YAG') continue;
     const clampedSettings = clampSettingsToModel(proto.settings, profile, hpList);
     const filteredAllowed = proto.allowedHandpieceIds?.filter((id) =>
       allowedHpIds.has(id)
@@ -323,7 +301,9 @@ export function getDefaultProtocolsForModel(
         filteredAllowed && filteredAllowed.length > 0 ? filteredAllowed : undefined,
       clinicalNote:
         proto.category === 'EXPERT'
-          ? 'SkyPulse® Er:YAG Expert mode — unrestricted access up to 4.2 W and 40 Hz.'
+          ? proto.settings.wavelength === 'Nd:YAG'
+            ? 'SkyPulse® 1064 nm Expert mode — unrestricted access up to 32 W.'
+            : 'SkyPulse® Er:YAG Expert mode — unrestricted access up to 4.2 W and 40 Hz.'
           : proto.clinicalNote,
     });
   }
