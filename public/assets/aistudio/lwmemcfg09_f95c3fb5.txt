@@ -1,0 +1,71 @@
+Name    Hndpc    Mode   E/P/V    W/spot    Freq    ATFl     Pilot    Comfort    shape    dimA    dimB    layer    delay
+|0| |Er:YAG REMOVAL OF ENAMEL| |8|H14 |0|SSP |300| |4| |30| |6| |7| |0| |0|
+|1| |Er:YAG REMOVAL OF ENAMEL| |7|H02 |0|SSP |300| |4| |30| |6| |7| |0| |0|
+|2| |Er:YAG REMOVAL OF DENTIN| |8|H14 |1|MSP |200| |4| |20| |4| |7| |0| |0|
+|3| |Er:YAG REMOVAL OF DENTIN| |7|H02 |1|MSP |200| |4| |20| |4| |7| |0| |0|
+|4| |Er:YAG CARIES IN ENAMEL| |8|H14 |1|MSP |200| |6| |20| |4| |7| |0| |0|
+|5| |Er:YAG CARIES IN ENAMEL| |7|H02 |1|MSP |200| |6| |20| |4| |7| |0| |0|
+|6| |Er:YAG CARIES IN DENTIN| |8|H14 |2|SP |200| |6| |15| |4| |7| |0| |0|
+|7| |Er:YAG CARIES IN DENTIN| |7|H02 |2|SP |200| |6| |15| |4| |7| |0| |0|
+|8| |Er:YAG CARIES PROFUNDA| |8|H14 |2|SP |150| |6| |10| |4| |7| |0| |0|
+|9| |Er:YAG CARIES PROFUNDA| |7|H02 |2|SP |150| |6| |10| |4| |7| |0| |0|
+|10| |Er:YAG ENAMEL ROUGHENING| |8|H14 |8|QSP |120| |4| |10| |4| |7| |0| |0|
+|11| |Er:YAG ENAMEL ROUGHENING| |7|H02 |8|QSP |120| |4| |10| |4| |7| |0| |0|
+|12| |Er:YAG PULPOTOMY| |8|H14 |4|VLP |180| |0| |2| |0| |7| |0| |0|
+|13| |Nd:YAG PULPOTOMY| |13|300 |2|SP |2.00| |-1| |20| |-60| |7| |0| |0|
+|14| |Er:YAG PREP ENAMEL FAST| |7|H02 |8|QSP |600| |3| |10| |6| |7| |0| |0|
+|15| |Er:YAG PREP DENTIN FAST| |7|H02 |8|QSP |500| |3| |12| |6| |7| |0| |0|
+|16| |Er:YAG PREP SINGLE STEP| |8|H14 |8|QSP |200| |2| |15| |4| |7| |0| |0|
+|17| |Er:YAG PREP SINGLE STEP| |7|H02 |8|QSP |200| |2| |15| |4| |7| |0| |0|
+|450| |Er:YAG SULCUL DEBRIDEMENT 1| |8|H14 |4|VLP |100| |2| |20| |2| |7| |0| |0|
+|451| |Er:YAG SULCUL DEBRIDEMENT 1| |7|H02 |4|VLP |100| |2| |20| |2| |7| |0| |0|
+|452| |Nd:YAG SULCUL DEBRIDEMENT 1| |13|300 |1|MSP |2.00| |-1| |20| |-60| |7| |0| |0|
+|453| |Er:YAG SULCUL DEBRIDEMENT 2| |8|H14 |3|LP |200| |2| |20| |2| |7| |0| |0|
+|454| |Er:YAG SULCUL DEBRIDEMENT 2| |7|H02 |3|LP |200| |2| |20| |2| |7| |0| |0|
+|455| |Nd:YAG SULCUL DEBRIDEMENT 2| |13|300 |4|VLP |4.00| |-1| |20| |-60| |7| |0| |0|
+|456| |Nd:YAG SOFT TIS CURRETAGE 1| |13|300 |1|MSP |2.00| |-1| |10| |-60| |7| |0| |0|
+|457| |Nd:YAG SOFT TIS CURRETAGE 2| |13|300 |4|VLP |3.00| |-1| |20| |-60| |7| |0| |0|
+|458| |Er:YAG GINGIVECTOMY STEP 1| |8|H14 |3|LP |140| |0| |10| |2| |7| |0| |0|
+|459| |Er:YAG GINGIVECTOMY STEP 1| |7|H02 |3|LP |140| |0| |10| |2| |7| |0| |0|
+|460| |Er:YAG GINGIVECTOMY STEP 2| |8|H14 |4|VLP |120| |0| |20| |2| |7| |0| |0|
+|461| |Er:YAG GINGIVECTOMY STEP 2| |7|H02 |4|VLP |120| |0| |20| |2| |7| |0| |0|
+|462| |Nd:YAG GINGIVOPLASTY| |13|300 |2|SP |2.00| |-1| |20| |-60| |7| |0| |0|
+|463| |Er:YAG REMOV OF GRANUL TIS| |8|H14 |3|LP |200| |0| |20| |2| |7| |0| |0|
+|464| |Er:YAG REMOV OF GRANUL TIS| |7|H02 |3|LP |200| |0| |20| |2| |7| |0| |0|
+|465| |Nd:YAG SOFT TIS CROWN LENGT| |13|300 |2|SP |3.00| |-1| |40| |-60| |7| |0| |0|
+|466| |Nd:YAG FRENECTOMY| |13|300 |2|SP |4.00| |-1| |40| |-60| |7| |0| |0|
+|900| |Er:YAG ORAL LESIONS| |10|R15 |2|SP |-1| |3| |10| |4.0| |7| |0| |0|
+|901| |Er:YAG REMOVAL OF FIBROMAE| |8|H14 |3|LP |150| |0| |15| |2| |7| |0| |0|
+|902| |Er:YAG APICECTOMY STEP 1| |8|H14 |3|LP |150| |6| |20| |4| |7| |0| |0|
+|903| |Er:YAG APICECTOMY STEP 2| |8|H14 |1|MSP |300| |6| |30| |4| |7| |0| |0|
+|904| |Er:YAG APICECTOMY STEP 3| |8|H14 |3|LP |200| |6| |20| |4| |7| |0| |0|
+|905| |Er:YAG OSTEOTOMY| |8|H14 |1|MSP |300| |8| |20| |4| |7| |0| |0|
+|906| |Nd:YAG INCISION OF ABSCESS| |13|300 |2|SP |4.25| |-1| |70| |-60| |7| |0| |0|
+|907| |Nd:YAG IMPLANT RECOVERY| |13|300 |1|MSP |2.00| |-1| |20| |-60| |7| |0| |0|
+|908| |Nd:YAG EXPOS OF UNER TEETH| |13|300 |1|MSP |2.00| |-1| |20| |-60| |7| |0| |0|
+|909| |Nd:YAG HERPES SIMPLEX| |13|300 |1|MSP |2.00| |-1| |20| |-60| |7| |0| |0|
+|910| |Nd:YAG HEMOSTASIS| |13|300 |1|MSP |3.00| |-1| |50| |-60| |7| |0| |0|
+|911| |Nd:YAG APHTHOUS ULCERS| |13|300 |1|MSP |1.00| |-1| |20| |-60| |7| |0| |0|
+|912| |Nd:YAG SURGIC GRANULATIONS| |13|300 |2|SP |4.50| |-1| |50| |-60| |7| |0| |0|
+|1350| |Er:YAG EPIDERMAL NEVI| |11|R16 |2|SP |-1| |7| |3.0| |3.4| |5| |0| |0|
+|1351| |Er:YAG KERATOSES| |10|R15 |1|MSP |-1| |3| |3| |2.8| |7| |0| |0|
+|1352| |Er:YAG WARTS| |10|R15 |1|MSP |-1| |3| |3| |5.0| |7| |0| |0|
+|1353| |Nd:YAG VESSELS UP TO 2 MM| |15|R30A |5|15ms |-1| |2| |1.0| |140| |7| |0| |0|
+|1354| |Nd:YAG WRINKLES SKIN I-III| |15|R30A |6|25ms |-1| |5| |1.0| |50| |7| |0| |0|
+|1355| |Nd:YAG WRINKLES SKIN IV-VI| |15|R30A |6|25ms |-1| |5| |1.0| |30| |7| |0| |0|
+|1356| |Er:YAG GENTLE SKIN RESURFAC| |11|R16 |3|LP |-1| |7| |6.0| |1.2| |5| |0| |0|
+|1357| |Nd:YAG ACNE SKIN TYPE I-III| |15|R30A |6|25ms |-1| |5| |1.0| |50| |7| |0| |0|
+|1358| |Nd:YAG ACNE SKIN TYPE IV-VI| |15|R30A |6|25ms |-1| |6| |1.0| |20| |7| |0| |0|
+|1359| |Er:YAG SMOOTHLIFTING| |21|R16-LA |9|SMOOTH |-1| |7| |1.5| |4.0| |7| |0| |0|
+|1360| |Er:YAG DEBONDING| |7|H02 |1|MSP |200| |4| |20| |4| |7| |0| |0|
+|1361| |Er:YAG SMOOTHLIFTING| |27|PS04-LA |9|SMOOTH |-1| |10| |2.0| |4.6| |5| |0| |0|
+#app
+|0| |261| |HARD TISSUE|
+|1| |291| |SOFT TISSUE-PERIO|
+|2| |171| |ORAL SURGERY|
+|3| |11| |AESTHETIC|
+|4| |91| |EXPERT|
+|5| |241| |FAVOURITES|
+#grp
+_nFo_= 40526 147 
+_cRc_=A69C4AE3

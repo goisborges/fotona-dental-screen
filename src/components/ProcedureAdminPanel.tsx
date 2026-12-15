@@ -44,6 +44,11 @@ import {
   PulseMode,
   Wavelength,
 } from '../types/laser';
+import { ClassicColumnMappingModal } from '../classic/ClassicColumnMappingModal';
+import {
+  isFotonaClassicTxt,
+  parseFotonaClassicTxt,
+} from '../classic/classicImporter';
 
 interface ProcedureAdminPanelProps {
   activeModelProfile: LaserModelProfile;
@@ -281,6 +286,7 @@ export const ProcedureAdminPanel: React.FC<ProcedureAdminPanelProps> = ({
   } | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [importSuccess, setImportSuccess] = useState<string | null>(null);
+  const [showClassicImporter, setShowClassicImporter] = useState(false);
 
   const supportsNd = activeModelProfile.wavelengths.includes('Nd:YAG');
 
@@ -291,6 +297,7 @@ export const ProcedureAdminPanel: React.FC<ProcedureAdminPanelProps> = ({
     setConfirmReset(false);
     setIsCreating(false);
     setEditingProtocol(null);
+    setShowClassicImporter(false);
   }, [activeModelProfile.id]);
 
   const categoryOptions: ProtocolCategory[] = useMemo(() => {
@@ -1591,6 +1598,25 @@ export const ProcedureAdminPanel: React.FC<ProcedureAdminPanelProps> = ({
     setImportSuccess(null);
     try {
       const text = await file.text();
+      if (file.name.toLowerCase().endsWith('.txt') || isFotonaClassicTxt(text)) {
+        const txtRes = parseFotonaClassicTxt(text, activeModelProfile, handpieces);
+        if (txtRes.protocols.length === 0) {
+          setImportError(`No compatible ${activeModelProfile.name} procedures found in "${file.name}".`);
+          setImportPreview(null);
+          return;
+        }
+        setImportPreview({
+          fileName: file.name,
+          result: {
+            protocols: txtRes.protocols,
+            detectedFormat: 'fotona-csv',
+            rawRowCount: txtRes.rawRowCount,
+            skippedCount: txtRes.skippedCount,
+            warnings: [...txtRes.warnings, ...txtRes.reasons.slice(0, 5)],
+          },
+        });
+        return;
+      }
       const result = parseImportedPresetsFile(
         file.name,
         text,
@@ -1677,10 +1703,21 @@ export const ProcedureAdminPanel: React.FC<ProcedureAdminPanelProps> = ({
         <input
           ref={fileInputRef}
           type="file"
-          accept=".json,.csv,application/json,text/csv"
+          accept=".txt,.json,.csv,text/plain,application/json,text/csv"
           onChange={handleFileSelected}
           className="hidden"
         />
+
+        {activeModelProfile.id === 'lightwalker-ne' && (
+          <button
+            type="button"
+            onClick={() => setShowClassicImporter(true)}
+            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-[11px] font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded transition-colors"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span>Load LightWalker .txt Config / Classic CSV Mapper</span>
+          </button>
+        )}
 
         <div className="grid grid-cols-3 gap-1.5">
           <button
@@ -2003,6 +2040,19 @@ export const ProcedureAdminPanel: React.FC<ProcedureAdminPanelProps> = ({
           })
         )}
       </div>
+
+      <ClassicColumnMappingModal
+        isOpen={showClassicImporter}
+        profile={activeModelProfile}
+        handpieces={handpieces}
+        onClose={() => setShowClassicImporter(false)}
+        onApplyImport={(imported, mode, sourceLabel) => {
+          onImportProtocols(imported, mode, sourceLabel);
+          setImportSuccess(
+            `${mode === 'replace' ? 'Loaded' : 'Merged'} ${imported.length} presets from ${sourceLabel}.`
+          );
+        }}
+      />
     </div>
   );
 };

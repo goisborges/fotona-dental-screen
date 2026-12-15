@@ -86,12 +86,13 @@ export const SystemPickerModal: React.FC<SystemPickerModalProps> = ({
           </div>
         </div>
 
-        {/* 3 Hardware Model Cards */}
-        <div className="p-6 grid grid-cols-1 md:grid-cols-3 gap-4 bg-white">
+        {/* 4 Hardware Model Cards */}
+        <div className="p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 bg-white">
           {LASER_MODEL_LIST.map((profile) => {
             const summary = modelSummaries[profile.id];
             const isCurrent = profile.id === activeModelId && reason !== 'startup';
             const supportsNd = profile.wavelengths.includes('Nd:YAG');
+            const isClassic = profile.id === 'lightwalker-ne';
 
             return (
               <div
@@ -99,6 +100,8 @@ export const SystemPickerModal: React.FC<SystemPickerModalProps> = ({
                 className={`flex flex-col justify-between rounded-xl border p-4 transition-colors ${
                   isCurrent
                     ? 'border-[#2B5B84] bg-sky-50/40'
+                    : isClassic
+                    ? 'border-blue-200 bg-slate-50/80 hover:border-blue-300 hover:bg-white'
                     : 'border-slate-200 bg-slate-50/60 hover:border-slate-300 hover:bg-white'
                 }`}
               >
@@ -107,11 +110,15 @@ export const SystemPickerModal: React.FC<SystemPickerModalProps> = ({
                     <h3 className="text-base font-bold tracking-tight text-slate-900">
                       {profile.screenTitle}
                     </h3>
-                    {isCurrent && (
+                    {isCurrent ? (
                       <span className="text-[11px] font-semibold text-[#2B5B84]">
                         Active
                       </span>
-                    )}
+                    ) : isClassic ? (
+                      <span className="text-[10px] font-semibold text-[#2a63c8]">
+                        Classic 4:3
+                      </span>
+                    ) : null}
                   </div>
                   <div className="text-xs font-medium text-slate-600 mt-0.5">
                     {profile.subtitle}
@@ -148,7 +155,7 @@ export const SystemPickerModal: React.FC<SystemPickerModalProps> = ({
                       <dt className="text-slate-500">Loaded Presets</dt>
                       <dd className="font-mono-tabular font-semibold text-slate-900">
                         {summary.protocolCount}
-                        {summary.hasCustomImport ? ' (Custom)' : ''}
+                        {summary.hasCustomImport ? ' (Imported)' : isClassic && summary.protocolCount === 0 ? ' (Import)' : ''}
                       </dd>
                     </div>
                   </dl>
@@ -174,10 +181,10 @@ export const SystemPickerModal: React.FC<SystemPickerModalProps> = ({
         {/* Footer note */}
         <div className="px-6 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
           <span>
-            You can switch models anytime from the top bar or import per-system JSON / CSV settings in Admin → Procedures.
+            You can switch models anytime from the top bar or import per-system .txt / JSON / CSV settings in Admin → Procedures.
           </span>
           <span className="font-mono-tabular">
-            3 Compatible Fotona GUI Systems
+            {LASER_MODEL_LIST.length} Compatible Fotona GUI Systems
           </span>
         </div>
       </div>

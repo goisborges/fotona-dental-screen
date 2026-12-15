@@ -28,6 +28,7 @@ import {
   isValidLaserModelId,
 } from './data/laserModels';
 import { LightWalkerConsole } from './components/LightWalkerConsole';
+import { ClassicConsole } from './classic/ClassicConsole';
 import { DriveReferencePanel } from './components/DriveReferencePanel';
 import { TeachingStudioPanel } from './components/TeachingStudioPanel';
 import { GuiAssetsPanel } from './components/GuiAssetsPanel';
@@ -51,6 +52,7 @@ const PROTOCOLS_CATALOG_KEY = 'lightwalker_protocols_catalog_v1';
 const HANDPIECES_CATALOG_KEY = 'lightwalker_handpieces_catalog_v1';
 const CATALOG_MIGRATION_V3_KEY = 'lightwalker_catalog_migration_v3';
 const SKYPULSE_DIODE_MIGRATION_V1_KEY = 'lightwalker_skypulse_diode_migration_v1';
+const SKYPULSE_BUILTIN_SYNC_V2_KEY = 'lightwalker_skypulse_builtin_sync_v2';
 const SYSTEM_SETTINGS_KEY = 'lightwalker_system_settings_v1';
 
 function createDefaultSystemSettings(): SystemSettings {
@@ -214,12 +216,12 @@ function loadModelProtocols(
           }
         }
         if (modelId === 'skypulse') {
-          const migratedDiode =
-            localStorage.getItem(SKYPULSE_DIODE_MIGRATION_V1_KEY) === '1';
+          const syncedV2 =
+            localStorage.getItem(SKYPULSE_BUILTIN_SYNC_V2_KEY) === '1';
           const hasImportMeta = Boolean(localStorage.getItem(keys.importMeta));
-          if (!migratedDiode && !hasImportMeta) {
+          if (!syncedV2 && !hasImportMeta) {
             const customOrUserAdded = parsed.filter(
-              (p) => p.isCustom || !defaultMap.has(p.id)
+              (p) => p.isCustom && !p.id.startsWith('imp-')
             );
             return [
               ...defaults.map(normalizeProto),
@@ -258,7 +260,7 @@ function getModelSummary(modelId: LaserModelId): ModelSummaryInfo {
     const skipStaleSkyPulseCache =
       modelId === 'skypulse' &&
       !hasImportMeta &&
-      localStorage.getItem(SKYPULSE_DIODE_MIGRATION_V1_KEY) !== '1';
+      localStorage.getItem(SKYPULSE_BUILTIN_SYNC_V2_KEY) !== '1';
     if (raw && !skipStaleSkyPulseCache) {
       const parsed = JSON.parse(raw) as LaserProtocol[];
       if (Array.isArray(parsed) && parsed.length > 0) {
@@ -280,6 +282,7 @@ function getModelSummary(modelId: LaserModelId): ModelSummaryInfo {
 function pickInitialProtocol(list: LaserProtocol[]): LaserProtocol {
   return (
     list.find((p) => p.id === 'cons-prep-dentin-caries') ||
+    list.find((p) => p.id === 'sp-conservative-caries-removal') ||
     list[0] ||
     BUILT_IN_PROTOCOLS[0]
   );
@@ -370,6 +373,7 @@ export default function App() {
         localStorage.setItem(CATALOG_MIGRATION_V3_KEY, '1');
       } else if (activeModelId === 'skypulse') {
         localStorage.setItem(SKYPULSE_DIODE_MIGRATION_V1_KEY, '1');
+        localStorage.setItem(SKYPULSE_BUILTIN_SYNC_V2_KEY, '1');
       }
     } catch {
       // Ignore storage quota errors
@@ -396,6 +400,7 @@ export default function App() {
       skypulse: getModelSummary('skypulse'),
       'lightwalker-ii': getModelSummary('lightwalker-ii'),
       'lightwalker-max': getModelSummary('lightwalker-max'),
+      'lightwalker-ne': getModelSummary('lightwalker-ne'),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [protocols, activeModelId, showSystemPicker, importRevision]
@@ -1155,34 +1160,46 @@ export default function App() {
               </div>
             )}
 
-            <LightWalkerConsole
-              activeModelProfile={activeModelProfile}
-              consoleSessionKey={consoleSessionKey}
-              settings={settings}
-              activeProtocol={activeProtocol}
-              activeStepNumber={activeStepNumber}
-              allProtocols={allProtocols}
-              handpieces={handpieces}
-              systemState={systemState}
-              cumulativeEnergyJ={cumulativeEnergyJ}
-              pulseCount={pulseCount}
-              isFiring={isFiring}
-              guiAssets={guiAssets}
-              systemSettings={systemSettings}
-              onUpdateSystemSettings={(patch) =>
-                setSystemSettings((prev) => ({ ...prev, ...patch }))
-              }
-              onUpdateSettings={handleUpdateSettings}
-              onSwitchWavelength={handleSwitchWavelength}
-              onSelectProtocol={handleSelectProtocol}
-              onSwitchStep={handleSwitchStep}
-              onToggleSystemState={handleToggleSystemState}
-              onFootswitchChange={handleFootswitchChange}
-              onResetCounter={handleResetCounter}
-              onSaveCustomPreset={handleSaveCustomPreset}
-              onDeleteCustomPreset={handleDeleteCustomPreset}
-              onRequestSystemPicker={() => handleRequestSystemPicker('power-on')}
-            />
+            {activeModelId === 'lightwalker-ne' ? (
+              <ClassicConsole
+                key={consoleSessionKey}
+                profile={activeModelProfile}
+                protocols={protocols}
+                handpieces={handpieces}
+                pinnedDriveFile={pinnedReference}
+                onImportProtocols={handleImportModelProtocols}
+                onRequestSystemPicker={() => handleRequestSystemPicker('power-on')}
+              />
+            ) : (
+              <LightWalkerConsole
+                activeModelProfile={activeModelProfile}
+                consoleSessionKey={consoleSessionKey}
+                settings={settings}
+                activeProtocol={activeProtocol}
+                activeStepNumber={activeStepNumber}
+                allProtocols={allProtocols}
+                handpieces={handpieces}
+                systemState={systemState}
+                cumulativeEnergyJ={cumulativeEnergyJ}
+                pulseCount={pulseCount}
+                isFiring={isFiring}
+                guiAssets={guiAssets}
+                systemSettings={systemSettings}
+                onUpdateSystemSettings={(patch) =>
+                  setSystemSettings((prev) => ({ ...prev, ...patch }))
+                }
+                onUpdateSettings={handleUpdateSettings}
+                onSwitchWavelength={handleSwitchWavelength}
+                onSelectProtocol={handleSelectProtocol}
+                onSwitchStep={handleSwitchStep}
+                onToggleSystemState={handleToggleSystemState}
+                onFootswitchChange={handleFootswitchChange}
+                onResetCounter={handleResetCounter}
+                onSaveCustomPreset={handleSaveCustomPreset}
+                onDeleteCustomPreset={handleDeleteCustomPreset}
+                onRequestSystemPicker={() => handleRequestSystemPicker('power-on')}
+              />
+            )}
           </div>
 
           {/* Right Companion Panel: Teaching Studio, Drive Library, and GUI Assets */}

@@ -108,6 +108,12 @@ export interface LaserSettings {
   rSweepsConfig?: RSweepsConfig;
   smoothPulses?: number;
   subpulseLabel?: string;
+  classicTopCategory?: string;
+  classicSubCategory?: string;
+  classicCategoryIconId?: number;
+  classicEffectIndex?: number;
+  classicMaxPulseTag?: boolean;
+  classicDelayRaw?: number;
 }
 
 export interface TwinLightStep {
@@ -134,6 +140,12 @@ export interface LaserProtocol {
   steps?: ProtocolStep[];
   twinLightSecondStep?: TwinLightStep;
   isCustom?: boolean;
+  classicTopCategory?: string;
+  classicTopIconId?: number;
+  classicSubCategory?: string;
+  classicSubIconId?: number;
+  classicSourceOrder?: number;
+  classicProcedureIndex?: number;
 }
 
 export interface DriveFolderCollection {
@@ -211,7 +223,11 @@ export interface SystemSettings {
   sleepTimeout: string; // e.g. '---' or '15:00'
 }
 
-export type LaserModelId = 'skypulse' | 'lightwalker-ii' | 'lightwalker-max';
+export type LaserModelId =
+  | 'skypulse'
+  | 'lightwalker-ii'
+  | 'lightwalker-max'
+  | 'lightwalker-ne';
 
 export interface LaserModelProfile {
   id: LaserModelId;

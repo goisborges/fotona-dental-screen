@@ -1,0 +1,40 @@
+Name    Hndpc    Mode   E/P/V    W/spot    Freq    ATFl     Pilot    Comfort    shape    dimA    dimB    layer    delay
+|0| |Er:YAG REMOVAL OF ENAMEL| |8|H14 |0|SSP |300| |4| |20| |6| |7| |0| |0|
+|1| |Er:YAG REMOVAL OF ENAMEL| |7|H02 |0|SSP |300| |4| |20| |6| |7| |0| |0|
+|2| |Er:YAG REMOVAL OF DENTIN| |8|H14 |1|MSP |200| |4| |20| |4| |7| |0| |0|
+|3| |Er:YAG REMOVAL OF DENTIN| |7|H02 |1|MSP |200| |4| |20| |4| |7| |0| |0|
+|4| |Er:YAG CARIES IN ENAMEL| |8|H14 |1|MSP |200| |6| |20| |4| |7| |0| |0|
+|5| |Er:YAG CARIES IN ENAMEL| |7|H02 |1|MSP |200| |6| |20| |4| |7| |0| |0|
+|6| |Er:YAG CARIES IN DENTIN| |8|H14 |2|SP |200| |6| |15| |4| |7| |0| |0|
+|7| |Er:YAG CARIES IN DENTIN| |7|H02 |2|SP |200| |6| |15| |4| |7| |0| |0|
+|8| |Er:YAG CARIES PROFUNDA| |8|H14 |2|SP |150| |6| |10| |4| |7| |0| |0|
+|9| |Er:YAG CARIES PROFUNDA| |7|H02 |2|SP |150| |6| |10| |4| |7| |0| |0|
+|10| |Er:YAG ENAMEL ROUGHENING| |8|H14 |1|MSP |120| |8| |10| |4| |7| |0| |0|
+|11| |Er:YAG ENAMEL ROUGHENING| |7|H02 |1|MSP |120| |8| |10| |4| |7| |0| |0|
+|12| |Er:YAG PULPOTOMY| |8|H14 |4|VLP |180| |0| |2| |0| |7| |0| |0|
+|450| |Er:YAG SULCUL DEBRIDEMENT 1| |8|H14 |4|VLP |100| |2| |15| |2| |7| |0| |0|
+|451| |Er:YAG SULCUL DEBRIDEMENT 1| |7|H02 |4|VLP |100| |2| |15| |2| |7| |0| |0|
+|452| |Er:YAG SULCUL DEBRIDEMENT 2| |8|H14 |3|LP |200| |2| |20| |2| |7| |0| |0|
+|453| |Er:YAG SULCUL DEBRIDEMENT 2| |7|H02 |3|LP |200| |2| |20| |2| |7| |0| |0|
+|454| |Er:YAG GINGIVECTOMY STEP 1| |8|H14 |3|LP |140| |0| |10| |2| |7| |0| |0|
+|455| |Er:YAG GINGIVECTOMY STEP 1| |7|H02 |3|LP |140| |0| |10| |2| |7| |0| |0|
+|456| |Er:YAG GINGIVECTOMY STEP 2| |8|H14 |4|VLP |120| |0| |15| |2| |7| |0| |0|
+|457| |Er:YAG GINGIVECTOMY STEP 2| |7|H02 |4|VLP |120| |0| |15| |2| |7| |0| |0|
+|458| |Er:YAG REMOV OF GRANUL TIS| |8|H14 |3|LP |200| |0| |20| |2| |7| |0| |0|
+|459| |Er:YAG REMOV OF GRANUL TIS| |7|H02 |3|LP |200| |0| |20| |2| |7| |0| |0|
+|900| |Er:YAG REMOVAL OF FIBROMAE| |8|H14 |3|LP |150| |0| |15| |2| |7| |0| |0|
+|901| |Er:YAG APICECTOMY STEP 1| |8|H14 |3|LP |150| |6| |20| |4| |7| |0| |0|
+|902| |Er:YAG APICECTOMY STEP 2| |8|H14 |1|MSP |300| |6| |20| |4| |7| |0| |0|
+|903| |Er:YAG APICECTOMY STEP 3| |8|H14 |3|LP |200| |6| |20| |4| |7| |0| |0|
+|904| |Er:YAG OSTEOTOMY| |8|H14 |1|MSP |300| |8| |20| |4| |7| |0| |0|
+|1350| |Er:YAG DEBONDING| |7|H02 |1|MSP |200| |4| |20| |4| |7| |0| |0|
+#app
+|0| |261| |HARD TISSUE|
+|1| |291| |SOFT TISSUE-PERIO|
+|2| |171| |ORAL SURGERY|
+|3| |11| |AESTHETIC|
+|4| |91| |EXPERT|
+|5| |241| |FAVOURITES|
+#grp
+_nFo_= 40102 144 
+_cRc_=D1C973EC
