@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { FolderOpen, Save, Zap } from 'lucide-react';
+import { Zap } from 'lucide-react';
 import { PulseMode } from '../types/laser';
 import { ClassicHoldButton } from './ClassicHoldButton';
 import { ClassicRasterImage } from './ClassicRasterImage';
@@ -8,6 +8,8 @@ import { formatDecimalComma } from './classicRanges';
 import {
   AblativeEffectIcon,
   AirFlowIcon,
+  ClassicOpenFolderIcon,
+  ClassicSaveFloppyIcon,
   DurationClockIcon,
   FluenceIcon,
   FrequencyIcon,
@@ -31,26 +33,30 @@ function SplitStepButtons({
   minusLabel,
   plusLabel,
   disabled = false,
+  className = 'w-full h-[42px]',
 }: {
   onDecrement: () => void;
   onIncrement: () => void;
   minusLabel: string;
   plusLabel: string;
   disabled?: boolean;
+  className?: string;
 }) {
   return (
-    <div className="w-[154px] h-[36px] grid grid-cols-2 rounded-[5px] overflow-hidden border border-slate-600/80 shadow-[0_2px_4px_rgba(15,23,42,0.18)]">
+    <div
+      className={`${className} grid grid-cols-2 rounded-[3px] overflow-hidden border border-[#5b6f8d] shadow-[0_1px_2px_rgba(15,23,42,0.18)]`}
+    >
       <ClassicHoldButton
         onStep={onDecrement}
         disabled={disabled}
         ariaLabel={minusLabel}
-        className="flex items-center justify-center text-[22px] font-bold text-slate-900 border-r border-slate-500/70 disabled:opacity-40 active:brightness-95 cursor-pointer"
+        className="flex items-center justify-center text-[26px] font-semibold text-slate-900 disabled:opacity-40 active:brightness-95 cursor-pointer"
       >
         <span
-          className="w-full h-full flex items-center justify-center"
+          className="w-full h-full flex items-center justify-center leading-none"
           style={{
-            background: 'linear-gradient(180deg, #f8fafc 0%, #cbd5e1 100%)',
-            boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.9)',
+            background: 'linear-gradient(180deg, #ffffff 0%, #e4ebf4 100%)',
+            boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.92)',
           }}
         >
           -
@@ -60,19 +66,81 @@ function SplitStepButtons({
         onStep={onIncrement}
         disabled={disabled}
         ariaLabel={plusLabel}
-        className="flex items-center justify-center text-[22px] font-bold text-slate-900 disabled:opacity-40 active:brightness-95 cursor-pointer"
+        className="flex items-center justify-center text-[26px] font-semibold text-slate-900 border-l-2 border-dotted border-slate-500/85 disabled:opacity-40 active:brightness-95 cursor-pointer"
       >
         <span
-          className="w-full h-full flex items-center justify-center"
+          className="w-full h-full flex items-center justify-center leading-none"
           style={{
-            background: 'linear-gradient(180deg, #f8fafc 0%, #cbd5e1 100%)',
-            boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.9)',
+            background: 'linear-gradient(180deg, #ffffff 0%, #e4ebf4 100%)',
+            boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.92)',
           }}
         >
           +
         </span>
       </ClassicHoldButton>
     </div>
+  );
+}
+
+function HoldToggleSettingValue({
+  value,
+  enabled,
+  ariaLabel,
+  title,
+  onToggleHold,
+}: {
+  value: number | string;
+  enabled: boolean;
+  ariaLabel: string;
+  title: string;
+  onToggleHold: () => void;
+}) {
+  const holdTimerRef = useRef<number | null>(null);
+  const toggleRef = useRef(onToggleHold);
+  toggleRef.current = onToggleHold;
+
+  const clearHoldTimer = () => {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => clearHoldTimer, []);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.preventDefault();
+    clearHoldTimer();
+    holdTimerRef.current = window.setTimeout(() => {
+      holdTimerRef.current = null;
+      toggleRef.current();
+    }, 450);
+  };
+
+  return (
+    <button
+      type="button"
+      aria-label={ariaLabel}
+      aria-pressed={!enabled}
+      title={title}
+      onPointerDown={handlePointerDown}
+      onPointerUp={clearHoldTimer}
+      onPointerLeave={clearHoldTimer}
+      onPointerCancel={clearHoldTimer}
+      onContextMenu={(e) => e.preventDefault()}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          toggleRef.current();
+        }
+      }}
+      className={`text-[54px] font-bold leading-none font-mono-tabular mt-0.5 mb-2 px-4 rounded cursor-pointer select-none transition-colors active:scale-[0.98] ${
+        enabled ? 'text-slate-950' : 'text-slate-400'
+      }`}
+    >
+      {value}
+    </button>
   );
 }
 
@@ -90,11 +158,59 @@ export const TreatmentScreen: React.FC<TreatmentScreenProps> = ({ ctrl }) => {
     switchWavelength,
     updateTreatmentWithClamp,
     toggleReady,
+    shutdownUnit,
     setFootPedalPressed,
     saveCurrentToFavourites,
     setScreen,
     playTone,
   } = ctrl;
+
+  const [shutdownProgress, setShutdownProgress] = useState(0);
+  const holdRafRef = useRef<number | null>(null);
+  const holdStartRef = useRef<number>(0);
+  const holdTriggeredRef = useRef<boolean>(false);
+
+  const cancelShutdownHold = () => {
+    if (holdRafRef.current !== null) {
+      window.cancelAnimationFrame(holdRafRef.current);
+      holdRafRef.current = null;
+    }
+    setShutdownProgress(0);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (holdRafRef.current !== null) {
+        window.cancelAnimationFrame(holdRafRef.current);
+      }
+    };
+  }, []);
+
+  const handleStandbyPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    holdTriggeredRef.current = false;
+    if (isReady) {
+      toggleReady(false);
+    }
+    holdStartRef.current = performance.now();
+    const HOLD_MS = 1200;
+
+    const tick = (now: number) => {
+      const elapsed = now - holdStartRef.current;
+      const pct = Math.min(1, elapsed / HOLD_MS);
+      setShutdownProgress(pct);
+      if (pct >= 1) {
+        holdTriggeredRef.current = true;
+        cancelShutdownHold();
+        shutdownUnit();
+        return;
+      }
+      holdRafRef.current = window.requestAnimationFrame(tick);
+    };
+
+    cancelShutdownHold();
+    holdRafRef.current = window.requestAnimationFrame(tick);
+  };
 
   const isEr = treatment.wavelength === 'Er:YAG';
   const activeHp = handpieces.find(
@@ -150,11 +266,32 @@ export const TreatmentScreen: React.FC<TreatmentScreenProps> = ({ ctrl }) => {
     }));
   };
 
+  const adjustErPower = (deltaSign: 1 | -1) => {
+    playTone(960, 0.025, 0.04);
+    updateTreatmentWithClamp((prev) => {
+      const freqStep = activeRule.stepFreqHz || 1;
+      const energyStep = activeRule.stepEnergyMj || 10;
+      const nextFreq = Number((prev.frequencyHz + deltaSign * freqStep).toFixed(1));
+      const freqAtBound =
+        deltaSign > 0
+          ? prev.frequencyHz >= activeRule.maxFreqHz
+          : prev.frequencyHz <= activeRule.minFreqHz;
+      if (!freqAtBound) {
+        return { ...prev, frequencyHz: nextFreq };
+      }
+      return {
+        ...prev,
+        energyMj: prev.energyMj + deltaSign * energyStep,
+      };
+    });
+  };
+
   const adjustWater = (deltaSign: 1 | -1) => {
     playTone(840, 0.02, 0.03);
     updateTreatmentWithClamp((prev) => ({
       ...prev,
       waterLevel: prev.waterLevel + deltaSign,
+      waterEnabled: true,
     }));
   };
 
@@ -163,6 +300,25 @@ export const TreatmentScreen: React.FC<TreatmentScreenProps> = ({ ctrl }) => {
     updateTreatmentWithClamp((prev) => ({
       ...prev,
       airLevel: prev.airLevel + deltaSign,
+      airEnabled: true,
+    }));
+  };
+
+  const toggleWaterEnabled = () => {
+    const nextEnabled = !treatment.waterEnabled;
+    playTone(nextEnabled ? 920 : 620, 0.05, 0.05);
+    updateTreatmentWithClamp((prev) => ({
+      ...prev,
+      waterEnabled: !prev.waterEnabled,
+    }));
+  };
+
+  const toggleAirEnabled = () => {
+    const nextEnabled = !treatment.airEnabled;
+    playTone(nextEnabled ? 920 : 620, 0.05, 0.05);
+    updateTreatmentWithClamp((prev) => ({
+      ...prev,
+      airEnabled: !prev.airEnabled,
     }));
   };
 
@@ -209,58 +365,85 @@ export const TreatmentScreen: React.FC<TreatmentScreenProps> = ({ ctrl }) => {
 
   const isSpecialErMode =
     isEr &&
-    (treatment.pulseMode === 'SWEEPS' ||
-      treatment.pulseMode === 'R-SWEEPS' ||
+    (treatment.pulseMode === 'R-SWEEPS' ||
       treatment.pulseMode === 'SMOOTH' ||
       treatment.pulseMode === 'USP');
 
   return (
     <div
-      className="relative w-full h-full flex flex-col justify-between select-none overflow-hidden px-4 py-3"
+      className="relative w-full h-full flex flex-col justify-between select-none overflow-hidden"
       style={{
         background: 'linear-gradient(180deg, #c9d3e3 0%, #b2bfd4 52%, #9aa7bd 100%)',
         fontFamily: 'Arial, "Liberation Sans", sans-serif',
       }}
     >
-      {/* TOP BAR */}
-      <div className="flex items-center justify-between gap-3 h-[54px] shrink-0">
-        {/* Er | Nd Segmented Control */}
-        <div className="flex items-center rounded-[5px] overflow-hidden border border-slate-700 shadow-sm h-[44px]">
-          <button
-            type="button"
-            onClick={() => switchWavelength('Er:YAG')}
-            className={`w-[54px] h-full text-[20px] font-bold transition-colors cursor-pointer ${
-              isEr
-                ? 'bg-[#111111] text-[#f2c200]'
-                : 'bg-gradient-to-b from-white to-slate-200 text-slate-800 hover:brightness-95'
-            }`}
+      {/* TOP BAR: Edge-to-edge metallic bar split into 3 equal 1/3 columns */}
+      <div
+        className="w-full h-[54px] grid grid-cols-3 items-center shrink-0 border-b border-[#5b6f8d]"
+        style={{
+          background:
+            'linear-gradient(180deg, #b8c7dc 0%, #e4ecf6 36%, #b2c2d8 78%, #8599b5 100%)',
+          boxShadow:
+            'inset 0 1px 0 rgba(255,255,255,0.85), 0 2px 4px rgba(15,23,42,0.2)',
+        }}
+      >
+        {/* Column 1 (1/3 width): Er | Nd Wavelength Toggle */}
+        <div className="h-full px-4 flex items-center justify-center border-r-2 border-dotted border-slate-700/80">
+          <div
+            className="w-full h-[38px] grid grid-cols-2 rounded-[2px] overflow-hidden border border-[#475569]"
+            style={{
+              boxShadow:
+                'inset 0 1px 1px rgba(0,0,0,0.3), 0 1px 0 rgba(255,255,255,0.85)',
+            }}
           >
-            Er
-          </button>
-          <button
-            type="button"
-            onClick={() => switchWavelength('Nd:YAG')}
-            className={`w-[54px] h-full text-[20px] font-bold border-l border-slate-600 transition-colors cursor-pointer ${
-              !isEr
-                ? 'bg-[#111111] text-[#f2c200]'
-                : 'bg-gradient-to-b from-white to-slate-200 text-slate-800 hover:brightness-95'
-            }`}
-          >
-            Nd
-          </button>
+            <button
+              type="button"
+              onClick={() => switchWavelength('Er:YAG')}
+              className={`h-full flex items-center justify-center text-[21px] font-normal tracking-wide transition-colors cursor-pointer ${
+                isEr
+                  ? 'text-[#eab308]'
+                  : 'text-slate-800 hover:brightness-95'
+              }`}
+              style={{
+                background: isEr
+                  ? 'linear-gradient(180deg, #1b1b1b 0%, #050505 100%)'
+                  : 'linear-gradient(180deg, #ffffff 0%, #e2e8f0 100%)',
+              }}
+            >
+              Er
+            </button>
+            <button
+              type="button"
+              onClick={() => switchWavelength('Nd:YAG')}
+              className={`h-full flex items-center justify-center text-[21px] font-normal tracking-wide border-l border-[#64748b] transition-colors cursor-pointer ${
+                !isEr
+                  ? 'text-[#eab308]'
+                  : 'text-slate-800 hover:brightness-95'
+              }`}
+              style={{
+                background: !isEr
+                  ? 'linear-gradient(180deg, #1b1b1b 0%, #050505 100%)'
+                  : 'linear-gradient(180deg, #ffffff 0%, #e2e8f0 100%)',
+              }}
+            >
+              Nd
+            </button>
+          </div>
         </div>
 
-        {/* Center Action Icons: Open Procedure, ?, Save Memory */}
-        <div className="flex items-center gap-2.5">
+        {/* Column 2 (1/3 width): Folder | ? Help Sphere | Save Memory */}
+        <div className="h-full px-5 flex items-center justify-between border-r-2 border-dotted border-slate-700/80">
           <button
             type="button"
             aria-label="Open procedure list"
             title="Open procedure"
             onClick={() => setScreen('procedures')}
-            className="w-[46px] h-[44px] rounded-[6px] border border-slate-600 flex items-center justify-center active:translate-y-px cursor-pointer"
+            className="w-[46px] h-[38px] rounded-[2px] border border-[#4b5e78] flex items-center justify-center active:translate-y-px cursor-pointer"
             style={{
-              background: 'linear-gradient(180deg, #f8fafc 0%, #cbd5e1 100%)',
-              boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.9)',
+              background:
+                'linear-gradient(180deg, #ffffff 0%, #dce4ef 55%, #c5d1e2 100%)',
+              boxShadow:
+                'inset 0 1px 0 rgba(255,255,255,0.95), 0 1px 2px rgba(15,23,42,0.2)',
             }}
           >
             <ClassicRasterImage
@@ -268,7 +451,7 @@ export const TreatmentScreen: React.FC<TreatmentScreenProps> = ({ ctrl }) => {
               overrides={assetOverrides}
               alt="Open procedure"
               className="w-7 h-7 object-contain"
-              fallback={<FolderOpen className="w-6 h-6 text-amber-600" />}
+              fallback={<ClassicOpenFolderIcon size={28} />}
             />
           </button>
 
@@ -277,10 +460,12 @@ export const TreatmentScreen: React.FC<TreatmentScreenProps> = ({ ctrl }) => {
             aria-label="Symbol help legend"
             title="Help & Icon Legend"
             onClick={() => setScreen('help')}
-            className="w-[44px] h-[44px] rounded-full border border-slate-600 flex items-center justify-center text-[22px] font-bold text-[#2a63c8] active:translate-y-px cursor-pointer"
+            className="w-[40px] h-[40px] rounded-full flex items-center justify-center text-[23px] font-semibold text-[#2a4f8d] active:translate-y-px cursor-pointer"
             style={{
-              background: 'linear-gradient(180deg, #ffffff 0%, #cbd5e1 100%)',
-              boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.95)',
+              background:
+                'radial-gradient(circle at 35% 28%, #ffffff 0%, #dce3ef 44%, #9aa8be 84%, #7d8ca3 100%)',
+              boxShadow:
+                '0 2px 4px rgba(15,23,42,0.28), inset 0 2px 3px rgba(255,255,255,0.95)',
             }}
           >
             ?
@@ -291,10 +476,12 @@ export const TreatmentScreen: React.FC<TreatmentScreenProps> = ({ ctrl }) => {
             aria-label="Save into favourites memory"
             title="Save into Favourites"
             onClick={saveCurrentToFavourites}
-            className="w-[46px] h-[44px] rounded-[6px] border border-slate-600 flex items-center justify-center active:translate-y-px cursor-pointer"
+            className="w-[46px] h-[38px] rounded-[2px] border border-[#4b5e78] flex items-center justify-center active:translate-y-px cursor-pointer"
             style={{
-              background: 'linear-gradient(180deg, #f8fafc 0%, #cbd5e1 100%)',
-              boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.9)',
+              background:
+                'linear-gradient(180deg, #ffffff 0%, #dce4ef 55%, #c5d1e2 100%)',
+              boxShadow:
+                'inset 0 1px 0 rgba(255,255,255,0.95), 0 1px 2px rgba(15,23,42,0.2)',
             }}
           >
             <ClassicRasterImage
@@ -302,70 +489,117 @@ export const TreatmentScreen: React.FC<TreatmentScreenProps> = ({ ctrl }) => {
               overrides={assetOverrides}
               alt="Save memory"
               className="w-7 h-7 object-contain"
-              fallback={<Save className="w-6 h-6 text-[#2a63c8]" />}
+              fallback={<ClassicSaveFloppyIcon size={27} />}
             />
           </button>
         </div>
 
-        {/* Center Compact Procedure Indicator / Comfort Badge */}
-        <div className="flex-1 min-w-0 px-2 flex flex-col items-center justify-center">
-          <div className="text-[12px] font-bold uppercase tracking-wide text-slate-700 truncate max-w-[260px]">
+        {/* Column 3 (1/3 width): Active Handpiece Digital Display */}
+        <div className="h-full px-4 flex items-center justify-center">
+          <motion.button
+            type="button"
+            onClick={() => setScreen('more')}
+            animate={{ opacity: isFiring ? [1, 0.38, 1] : 1 }}
+            transition={
+              isFiring ? { duration: 0.4, repeat: Infinity, ease: 'easeInOut' } : undefined
+            }
+            title="Active handpiece / fiber (click More to change)"
+            className="w-full h-[38px] px-3 rounded-[2px] border border-[#475569] flex items-center justify-center gap-2.5 cursor-pointer"
+            style={{
+              background: 'linear-gradient(180deg, #1b1b1b 0%, #050505 100%)',
+              boxShadow:
+                'inset 0 1px 3px rgba(0,0,0,0.85), 0 1px 0 rgba(255,255,255,0.85)',
+            }}
+          >
+            {!isEr && (
+              <span className="flex items-center gap-[3px]" aria-hidden="true">
+                <span className="w-[4px] h-[17px] bg-[#dc2626] rounded-[1px]" />
+                <span className="w-[4px] h-[17px] bg-[#dc2626] rounded-[1px]" />
+              </span>
+            )}
+            <span className="text-[22px] font-medium tracking-wider text-[#eab308] font-mono-tabular leading-none">
+              {treatment.handpieceCode}
+            </span>
+          </motion.button>
+        </div>
+      </div>
+
+      {/* PADDED WORKSPACE BODY */}
+      <div className="flex-1 min-h-0 flex flex-col justify-between px-3.5 pt-1 pb-0">
+        {/* Compact Active Procedure Name Strip */}
+        <div className="h-[18px] flex items-center justify-center gap-2 px-2 shrink-0">
+          <span className="text-[11px] font-bold uppercase tracking-wide text-slate-700 truncate max-w-[460px]">
             {treatment.procedureName}
-          </div>
+          </span>
+          {(isSpecialErMode || (!isEr && !ND_STANDARD_TABS.includes(treatment.pulseMode))) && (
+            <span className="px-1.5 py-0.5 rounded bg-[#111111] text-[#eab308] text-[10px] font-bold tracking-wide border border-slate-700 shrink-0">
+              {treatment.pulseMode}
+            </span>
+          )}
           {consoleSettings.comfortDisplay && (
-            <div className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-sky-900/85 text-white mt-0.5 truncate max-w-[260px]">
-              Windows Mode · {treatment.categoryLabel}
-            </div>
+            <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-sky-900/85 text-white shrink-0">
+              {treatment.categoryLabel}
+            </span>
           )}
         </div>
 
-        {/* Right Black Digital Handpiece / Fiber Display */}
-        <motion.button
-          type="button"
-          onClick={() => setScreen('more')}
-          animate={{ opacity: isFiring ? [1, 0.38, 1] : 1 }}
-          transition={
-            isFiring ? { duration: 0.4, repeat: Infinity, ease: 'easeInOut' } : undefined
-          }
-          title="Active handpiece / fiber (click More to change)"
-          className="min-w-[116px] h-[44px] px-3 rounded-[5px] bg-[#111111] border-2 border-slate-600 shadow-inner flex items-center justify-center gap-2 cursor-pointer"
-        >
-          {!isEr && (
-            <span className="flex items-center gap-[3px]" aria-hidden="true">
-              <span className="w-[4px] h-[18px] bg-[#dc2626] rounded-[1px]" />
-              <span className="w-[4px] h-[18px] bg-[#dc2626] rounded-[1px]" />
-            </span>
-          )}
-          <span className="text-[24px] font-bold tracking-wider text-[#f2c200] font-mono-tabular">
-            {treatment.handpieceCode}
-          </span>
-        </motion.button>
-      </div>
-
-      {/* PULSE MODE ROW */}
-      <div className="flex items-center justify-center gap-3 h-[48px] shrink-0">
+      {/* PULSE MODE ROW: Full screen width MAX | SSP..VLP | SWEEPS | QSP */}
+      <div className="w-full flex items-center gap-1.5 h-[46px] shrink-0">
         {isEr ? (
           <>
             {/* House-shaped MAX button */}
             <button
               type="button"
               onClick={toggleMaxTag}
-              className="w-[68px] h-[42px] flex items-center justify-center text-[15px] font-extrabold tracking-wide cursor-pointer active:translate-y-px"
-              style={{
-                clipPath: 'polygon(50% 0%, 100% 34%, 100% 100%, 0% 100%, 0% 34%)',
-                background: treatment.isMaxTag
-                  ? '#111111'
-                  : 'linear-gradient(180deg, #f8fafc 0%, #cbd5e1 100%)',
-                color: treatment.isMaxTag ? '#f2c200' : '#dc2626',
-                border: '1px solid #475569',
-                paddingTop: '7px',
-              }}
+              className="relative w-[72px] h-[44px] shrink-0 flex items-center justify-center cursor-pointer active:translate-y-px"
             >
-              MAX
+              <svg
+                viewBox="0 0 82 48"
+                className="absolute inset-0 w-full h-full drop-shadow-[0_1px_1px_rgba(15,23,42,0.28)]"
+                aria-hidden="true"
+              >
+                <defs>
+                  <linearGradient id="lwMaxInactive" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#ffffff" />
+                    <stop offset="55%" stopColor="#eef2f8" />
+                    <stop offset="100%" stopColor="#cbd5e1" />
+                  </linearGradient>
+                  <linearGradient id="lwMaxActive" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#1e1e1e" />
+                    <stop offset="100%" stopColor="#050505" />
+                  </linearGradient>
+                </defs>
+                <polygon
+                  points="41,2 80,15 80,46 2,46 2,15"
+                  fill={treatment.isMaxTag ? 'url(#lwMaxActive)' : 'url(#lwMaxInactive)'}
+                  stroke="#5b6f8d"
+                  strokeWidth="1.4"
+                  strokeLinejoin="round"
+                />
+                <polyline
+                  points="3.5,16 41,3.5 78.5,16"
+                  fill="none"
+                  stroke={treatment.isMaxTag ? 'rgba(255,255,255,0.2)' : '#ffffff'}
+                  strokeWidth="1.1"
+                />
+              </svg>
+              <span
+                className={`relative z-10 pt-2 text-[14px] font-bold tracking-wide ${
+                  treatment.isMaxTag ? 'text-[#eab308]' : 'text-[#dc2626]'
+                }`}
+              >
+                MAX
+              </span>
             </button>
 
             {/* Segmented SSP | MSP | SP | LP | VLP */}
-            <div className="flex items-center rounded-[5px] overflow-hidden border border-slate-700 h-[40px] shadow-sm">
+            <div
+              className="flex-1 min-w-0 grid grid-cols-5 rounded-[3px] overflow-hidden border border-[#5b6f8d] h-[36px]"
+              style={{
+                boxShadow:
+                  'inset 0 1px 0 rgba(255,255,255,0.9), 0 1px 2px rgba(15,23,42,0.2)',
+              }}
+            >
               {ER_STANDARD_TABS.map((mode, idx) => {
                 const isActive = treatment.pulseMode === mode;
                 return (
@@ -373,107 +607,165 @@ export const TreatmentScreen: React.FC<TreatmentScreenProps> = ({ ctrl }) => {
                     key={mode}
                     type="button"
                     onClick={() => selectPulseMode(mode)}
-                    className={`w-[68px] h-full text-[16px] font-bold transition-colors cursor-pointer ${
-                      idx > 0 ? 'border-l border-slate-600' : ''
+                    className={`h-full flex items-center justify-center text-[17px] font-normal tracking-wide transition-colors cursor-pointer ${
+                      idx > 0 ? 'border-l border-dotted border-slate-500/85' : ''
                     } ${
                       isActive
-                        ? 'bg-[#111111] text-[#f2c200]'
-                        : 'bg-gradient-to-b from-white to-slate-200 text-slate-900 hover:brightness-95'
+                        ? 'text-[#eab308]'
+                        : 'text-slate-900 hover:brightness-95'
                     }`}
+                    style={{
+                      background: isActive
+                        ? 'linear-gradient(180deg, #1b1b1b 0%, #050505 100%)'
+                        : 'linear-gradient(180deg, #ffffff 0%, #e4ebf4 100%)',
+                    }}
                   >
                     {mode}
                   </button>
                 );
               })}
             </div>
+
+            {/* Separate SWEEPS mode button between VLP and QSP */}
+            <button
+              type="button"
+              onClick={() => selectPulseMode('SWEEPS')}
+              className={`w-[88px] h-[36px] shrink-0 rounded-[3px] border border-[#5b6f8d] flex items-center justify-center text-[16px] font-semibold tracking-tight transition-colors cursor-pointer ${
+                treatment.pulseMode === 'SWEEPS' || treatment.pulseMode === 'R-SWEEPS'
+                  ? 'text-[#eab308]'
+                  : 'text-slate-900 hover:brightness-95'
+              }`}
+              style={{
+                background:
+                  treatment.pulseMode === 'SWEEPS' || treatment.pulseMode === 'R-SWEEPS'
+                    ? 'linear-gradient(180deg, #1b1b1b 0%, #050505 100%)'
+                    : 'linear-gradient(180deg, #ffffff 0%, #e4ebf4 100%)',
+                boxShadow:
+                  'inset 0 1px 0 rgba(255,255,255,0.45), 0 1px 2px rgba(15,23,42,0.2)',
+              }}
+            >
+              SWEEPS
+            </button>
 
             {/* House-shaped QSP button */}
             <button
               type="button"
               onClick={() => selectPulseMode('QSP')}
-              className="w-[68px] h-[42px] flex items-center justify-center text-[15px] font-extrabold tracking-wide cursor-pointer active:translate-y-px"
-              style={{
-                clipPath: 'polygon(50% 0%, 100% 34%, 100% 100%, 0% 100%, 0% 34%)',
-                background:
-                  treatment.pulseMode === 'QSP'
-                    ? '#111111'
-                    : 'linear-gradient(180deg, #f8fafc 0%, #cbd5e1 100%)',
-                color: treatment.pulseMode === 'QSP' ? '#f2c200' : '#991b1b',
-                border: '1px solid #475569',
-                paddingTop: '7px',
-              }}
+              className="relative w-[72px] h-[44px] shrink-0 flex items-center justify-center cursor-pointer active:translate-y-px"
             >
-              QSP
-            </button>
-
-            {isSpecialErMode && (
-              <span className="px-2.5 py-1 rounded bg-[#111111] text-[#f2c200] text-xs font-bold tracking-wide border border-slate-700">
-                {treatment.pulseMode}
+              <svg
+                viewBox="0 0 82 48"
+                className="absolute inset-0 w-full h-full drop-shadow-[0_1px_1px_rgba(15,23,42,0.28)]"
+                aria-hidden="true"
+              >
+                <defs>
+                  <linearGradient id="lwQspInactive" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#ffffff" />
+                    <stop offset="55%" stopColor="#eef2f8" />
+                    <stop offset="100%" stopColor="#cbd5e1" />
+                  </linearGradient>
+                  <linearGradient id="lwQspActive" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#1e1e1e" />
+                    <stop offset="100%" stopColor="#050505" />
+                  </linearGradient>
+                </defs>
+                <polygon
+                  points="41,2 80,15 80,46 2,46 2,15"
+                  fill={
+                    treatment.pulseMode === 'QSP'
+                      ? 'url(#lwQspActive)'
+                      : 'url(#lwQspInactive)'
+                  }
+                  stroke="#5b6f8d"
+                  strokeWidth="1.4"
+                  strokeLinejoin="round"
+                />
+                <polyline
+                  points="3.5,16 41,3.5 78.5,16"
+                  fill="none"
+                  stroke={
+                    treatment.pulseMode === 'QSP' ? 'rgba(255,255,255,0.2)' : '#ffffff'
+                  }
+                  strokeWidth="1.1"
+                />
+              </svg>
+              <span
+                className={`relative z-10 pt-2 text-[14px] font-bold tracking-wide ${
+                  treatment.pulseMode === 'QSP' ? 'text-[#eab308]' : 'text-[#991b1b]'
+                }`}
+              >
+                QSP
               </span>
-            )}
+            </button>
           </>
         ) : (
-          <div className="flex items-center gap-3">
-            <div className="flex items-center rounded-[5px] overflow-hidden border border-slate-700 h-[40px] shadow-sm">
-              {ND_STANDARD_TABS.map((mode, idx) => {
-                const isActive = treatment.pulseMode === mode;
-                return (
-                  <button
-                    key={mode}
-                    type="button"
-                    onClick={() => selectPulseMode(mode)}
-                    className={`w-[82px] h-full text-[16px] font-bold transition-colors cursor-pointer ${
-                      idx > 0 ? 'border-l border-slate-600' : ''
-                    } ${
-                      isActive
-                        ? 'bg-[#111111] text-[#f2c200]'
-                        : 'bg-gradient-to-b from-white to-slate-200 text-slate-900 hover:brightness-95'
-                    }`}
-                  >
-                    {mode}
-                  </button>
-                );
-              })}
-            </div>
-            {!ND_STANDARD_TABS.includes(treatment.pulseMode) && (
-              <span className="px-2.5 py-1 rounded bg-[#111111] text-[#f2c200] text-xs font-bold border border-slate-700">
-                {treatment.pulseMode}
-              </span>
-            )}
+          <div
+            className="w-full grid grid-cols-3 rounded-[3px] overflow-hidden border border-[#5b6f8d] h-[36px]"
+            style={{
+              boxShadow:
+                'inset 0 1px 0 rgba(255,255,255,0.9), 0 1px 2px rgba(15,23,42,0.2)',
+            }}
+          >
+            {ND_STANDARD_TABS.map((mode, idx) => {
+              const isActive = treatment.pulseMode === mode;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => selectPulseMode(mode)}
+                  className={`h-full flex items-center justify-center text-[18px] font-normal tracking-wide transition-colors cursor-pointer ${
+                    idx > 0 ? 'border-l border-dotted border-slate-500/85' : ''
+                  } ${
+                    isActive
+                      ? 'text-[#eab308]'
+                      : 'text-slate-900 hover:brightness-95'
+                  }`}
+                  style={{
+                    background: isActive
+                      ? 'linear-gradient(180deg, #1b1b1b 0%, #050505 100%)'
+                      : 'linear-gradient(180deg, #ffffff 0%, #e4ebf4 100%)',
+                  }}
+                >
+                  {mode}
+                </button>
+              );
+            })}
           </div>
         )}
       </div>
 
-      {/* MAIN 3-COLUMN INSTRUMENT AREA */}
-      <div className="flex-1 grid grid-cols-12 items-center gap-2 py-1">
-        {/* LEFT COLUMN */}
-        <div className="col-span-4 h-full flex flex-col justify-between items-center py-2">
+      {/* MAIN 3-COLUMN INSTRUMENT AREA matching hardware proportions */}
+      <div className="flex-1 min-h-0 grid grid-cols-[206px_1fr_206px] items-center gap-2 pt-0.5 pb-1">
+        {/* LEFT COLUMN: Energy & Frequency */}
+        <div className="h-full flex flex-col justify-center gap-5 items-center pb-5">
           {isEr ? (
             <>
               {/* Energy or Fluence */}
-              <div className="flex flex-col items-center">
-                <div className="flex items-center gap-2 text-[#2a63c8]">
-                  {treatment.metric === 'J/cm2' ? (
-                    <FluenceIcon size={22} className="text-[#2a63c8]" />
-                  ) : (
-                    <LaserEnergyIcon size={22} className="text-[#2a63c8]" />
-                  )}
+              <div className="w-full flex flex-col items-center">
+                <div className="w-full flex items-center justify-between px-1 text-[#2a63c8]">
+                  <div className="flex items-center gap-1.5">
+                    {treatment.metric === 'J/cm2' ? (
+                      <FluenceIcon size={24} className="text-[#2a63c8]" />
+                    ) : (
+                      <LaserEnergyIcon size={24} className="text-[#2a63c8]" />
+                    )}
+                    {treatment.metric === 'J/cm2' && activeHp && (
+                      <span className="inline-flex items-center gap-0.5 text-[12px] font-bold text-[#2a63c8]">
+                        <SpotSizeIcon size={15} />
+                        {activeHp.spotDiameterMm}mm
+                      </span>
+                    )}
+                  </div>
                   <button
                     type="button"
                     onClick={toggleFluenceMode}
                     title="Toggle Energy (mJ) / Fluence (J/cm²)"
-                    className="text-[19px] font-bold text-[#2a63c8] hover:underline cursor-pointer"
+                    className="text-[20px] font-medium text-[#2a63c8] hover:underline cursor-pointer leading-none"
                   >
                     {treatment.metric === 'J/cm2' ? 'J/cm²' : 'mJ'}
                   </button>
-                  {treatment.metric === 'J/cm2' && activeHp && (
-                    <span className="inline-flex items-center gap-1 text-[12px] font-bold text-[#2a63c8]">
-                      <SpotSizeIcon size={16} />
-                      {activeHp.spotDiameterMm}mm
-                    </span>
-                  )}
                 </div>
-                <div className="text-[58px] font-bold leading-none text-slate-950 font-mono-tabular my-1">
+                <div className="text-[54px] font-bold leading-none text-slate-950 font-mono-tabular mt-0.5 mb-2">
                   {treatment.metric === 'J/cm2' && treatment.fluenceJcm2 !== undefined
                     ? formatDecimalComma(treatment.fluenceJcm2, 1)
                     : Math.round(treatment.energyMj)}
@@ -487,12 +779,12 @@ export const TreatmentScreen: React.FC<TreatmentScreenProps> = ({ ctrl }) => {
               </div>
 
               {/* Frequency */}
-              <div className="flex flex-col items-center">
-                <div className="flex items-center gap-2 text-[#2a63c8]">
-                  <FrequencyIcon size={22} className="text-[#2a63c8]" />
-                  <span className="text-[19px] font-bold">Hz</span>
+              <div className="w-full flex flex-col items-center">
+                <div className="w-full flex items-center justify-between px-1 text-[#2a63c8]">
+                  <FrequencyIcon size={24} className="text-[#2a63c8]" />
+                  <span className="text-[20px] font-medium leading-none">Hz</span>
                 </div>
-                <div className="text-[58px] font-bold leading-none text-slate-950 font-mono-tabular my-1">
+                <div className="text-[54px] font-bold leading-none text-slate-950 font-mono-tabular mt-0.5 mb-2">
                   {Number.isInteger(treatment.frequencyHz)
                     ? treatment.frequencyHz
                     : formatDecimalComma(treatment.frequencyHz, 1)}
@@ -508,12 +800,12 @@ export const TreatmentScreen: React.FC<TreatmentScreenProps> = ({ ctrl }) => {
           ) : (
             <>
               {/* Nd:YAG Cumulative Energy Counter */}
-              <div className="flex flex-col items-center">
-                <div className="flex items-center gap-2 text-[#2a63c8]">
+              <div className="w-full flex flex-col items-center">
+                <div className="w-full flex items-center justify-between px-1 text-[#2a63c8]">
                   <span className="text-[20px] font-extrabold tracking-tight">Σ→</span>
-                  <span className="text-[19px] font-bold">J</span>
+                  <span className="text-[20px] font-medium">J</span>
                 </div>
-                <div className="text-[56px] font-bold leading-none text-slate-950 font-mono-tabular my-2">
+                <div className="text-[52px] font-bold leading-none text-slate-950 font-mono-tabular my-2">
                   {formatDecimalComma(sessionEnergyJ, 1)}
                 </div>
                 <div className="text-[11px] font-bold text-slate-600 uppercase">
@@ -522,12 +814,12 @@ export const TreatmentScreen: React.FC<TreatmentScreenProps> = ({ ctrl }) => {
               </div>
 
               {/* Nd:YAG Frequency */}
-              <div className="flex flex-col items-center">
-                <div className="flex items-center gap-2 text-[#2a63c8]">
-                  <FrequencyIcon size={22} className="text-[#2a63c8]" />
-                  <span className="text-[19px] font-bold">Hz</span>
+              <div className="w-full flex flex-col items-center">
+                <div className="w-full flex items-center justify-between px-1 text-[#2a63c8]">
+                  <FrequencyIcon size={24} className="text-[#2a63c8]" />
+                  <span className="text-[20px] font-medium leading-none">Hz</span>
                 </div>
-                <div className="text-[58px] font-bold leading-none text-slate-950 font-mono-tabular my-1">
+                <div className="text-[54px] font-bold leading-none text-slate-950 font-mono-tabular mt-0.5 mb-2">
                   {Math.round(treatment.frequencyHz)}
                 </div>
                 <SplitStepButtons
@@ -541,17 +833,27 @@ export const TreatmentScreen: React.FC<TreatmentScreenProps> = ({ ctrl }) => {
           )}
         </div>
 
-        {/* CENTER DIAL */}
-        <div className="col-span-4 h-full flex flex-col items-center justify-center relative">
-          <div className="relative w-[278px] h-[278px] flex items-center justify-center">
-            {/* 30 Circular LED Dots */}
+        {/* CENTER DIAL: Larger 338px instrument dial with integrated bottom +/- control */}
+        <div className="h-full flex flex-col items-center justify-center relative pb-6">
+          <div className="relative w-[338px] h-[338px] flex items-center justify-center">
+            {/* Outer Translucent Silver Bezel Ring holding the 30 LED dots */}
+            <div
+              className="absolute inset-0 rounded-full border border-white/65 pointer-events-none"
+              style={{
+                background:
+                  'radial-gradient(circle at 50% 48%, rgba(255,255,255,0.12) 58%, rgba(255,255,255,0.52) 72%, rgba(203,213,225,0.55) 100%)',
+                boxShadow:
+                  'inset 0 1px 2px rgba(255,255,255,0.85), 0 4px 12px rgba(15,23,42,0.18)',
+              }}
+            />
+
+            {/* 30 Circular LED Dots sweeping clockwise from bottom-left (148deg) to bottom-right (392deg) */}
             {Array.from({ length: 30 }, (_, idx) => {
-              // Start bottom-left (~135deg) and move clockwise 270deg to bottom-right (~405deg)
-              const deg = 135 + (idx / 29) * 270;
+              const deg = 148 + (idx / 29) * 244;
               const rad = (deg * Math.PI) / 180;
-              const radius = 128;
-              const x = 139 + radius * Math.cos(rad);
-              const y = 139 + radius * Math.sin(rad);
+              const radius = 151;
+              const x = 169 + radius * Math.cos(rad);
+              const y = 169 + radius * Math.sin(rad);
 
               const isLit = isEr ? idx < litDotCount : idx === ndMarkerIndex;
               return (
@@ -560,7 +862,7 @@ export const TreatmentScreen: React.FC<TreatmentScreenProps> = ({ ctrl }) => {
                   animate={
                     isFiring && isLit
                       ? {
-                          scale: [1, 1.3, 0.9, 1.2],
+                          scale: [1, 1.28, 0.9, 1.18],
                           opacity: [1, 0.55, 1],
                         }
                       : { scale: 1, opacity: 1 }
@@ -575,113 +877,180 @@ export const TreatmentScreen: React.FC<TreatmentScreenProps> = ({ ctrl }) => {
                       : undefined
                   }
                   style={{
-                    left: `${x - 5.5}px`,
-                    top: `${y - 5.5}px`,
-                    backgroundColor: isLit ? '#dc2626' : '#64748b',
+                    left: `${x - 6.5}px`,
+                    top: `${y - 6.5}px`,
+                    backgroundColor: isLit ? '#dc2626' : '#cbd5e1',
                     boxShadow: isLit
-                      ? '0 0 8px rgba(220,38,38,0.85)'
-                      : 'inset 0 1px 1px rgba(15,23,42,0.5)',
+                      ? '0 0 8px rgba(220,38,38,0.88)'
+                      : 'inset 0 1px 1px rgba(100,116,139,0.5)',
                   }}
-                  className="absolute w-[11px] h-[11px] rounded-full"
+                  className="absolute w-[13px] h-[13px] rounded-full"
                 />
               );
             })}
 
             {/* Glossy Central Disc */}
             <div
-              className="w-[216px] h-[216px] rounded-full border-2 border-slate-500 flex flex-col items-center justify-center relative px-4"
+              className="w-[262px] h-[262px] rounded-full border border-slate-500/75 flex flex-col items-center justify-start pt-8 relative px-4"
               style={{
                 background:
-                  'radial-gradient(circle at 50% 25%, #f8fafc 0%, #dce3ee 58%, #b9c5d8 100%)',
+                  'radial-gradient(circle at 50% 24%, #f8fafc 0%, #dce3ee 58%, #b9c5d8 100%)',
                 boxShadow:
-                  'inset 0 2px 4px rgba(255,255,255,0.9), 0 6px 14px rgba(15,23,42,0.28)',
+                  'inset 0 2px 4px rgba(255,255,255,0.9), 0 4px 12px rgba(15,23,42,0.24)',
               }}
             >
-              {/* Pilot Beam Aiming Dot when READY */}
-              {isReady && (
-                <div
-                  title={`Pilot beam active (level ${consoleSettings.pilotBrightness})`}
-                  className="absolute top-3.5 right-10 w-3 h-3 rounded-full bg-red-600 shadow-[0_0_10px_rgba(239,68,68,0.95)]"
-                  style={{
-                    opacity: Math.min(1, 0.35 + consoleSettings.pilotBrightness * 0.1),
-                  }}
-                />
-              )}
+              {/* Pilot Beam Aiming Dot / Emission Symbol when READY */}
+              {isReady &&
+                (isFiring ? (
+                  <motion.div
+                    animate={{ scale: [1, 1.15, 1], opacity: [0.85, 1, 0.85] }}
+                    transition={{ duration: 0.35, repeat: Infinity }}
+                    title="Laser emission active"
+                    className="absolute top-3.5 right-10 w-5 h-5 flex items-center justify-center"
+                  >
+                    <ClassicRasterImage
+                      assetKey="ready_symbol"
+                      overrides={assetOverrides}
+                      alt="Laser emission active"
+                      className="w-5 h-5 object-contain"
+                      fallback={
+                        <span className="w-3.5 h-3.5 rounded-full bg-red-600 shadow-[0_0_12px_rgba(239,68,68,0.95)]" />
+                      }
+                    />
+                  </motion.div>
+                ) : (
+                  <div
+                    title={`Pilot beam active (level ${consoleSettings.pilotBrightness})`}
+                    className="absolute top-4 right-12 w-3 h-3 rounded-full bg-red-600 shadow-[0_0_10px_rgba(239,68,68,0.95)]"
+                    style={{
+                      opacity: Math.min(1, 0.35 + consoleSettings.pilotBrightness * 0.1),
+                    }}
+                  />
+                ))}
 
-              <div className="text-[17px] font-bold text-[#2a63c8] leading-none mb-1">
-                Power (W)
+              <div className="text-[20px] font-medium text-slate-900 leading-none mb-1">
+                Power
               </div>
 
-              <div className="text-[52px] font-bold text-slate-950 leading-none font-mono-tabular tracking-tight my-1">
-                {formatDecimalComma(
-                  treatment.powerW,
-                  treatment.powerW >= 10 ? 1 : 2
-                )}
+              <div className="flex items-baseline justify-center gap-1.5 my-1">
+                <span className="text-[58px] font-bold text-slate-950 leading-none font-mono-tabular tracking-tight">
+                  {formatDecimalComma(
+                    treatment.powerW,
+                    treatment.powerW >= 10 ? 1 : 2
+                  )}
+                </span>
+                <span className="text-[22px] font-medium text-slate-900">W</span>
               </div>
 
               {isEr ? (
-                <div className="mt-2 flex flex-col items-center">
-                  <div className="flex items-center gap-2.5 text-[#2a63c8]">
-                    <ThermalEffectIcon size={26} className="text-[#2a63c8]" />
-                    <span className="text-[17px] font-bold tracking-wide text-[#2a63c8]">
-                      TeGI
-                    </span>
-                    <AblativeEffectIcon size={26} className="text-[#2a63c8]" />
+                treatment.pulseMode === 'SWEEPS' || treatment.pulseMode === 'R-SWEEPS' ? (
+                  <div className="mt-1 flex flex-col items-center">
+                    <div className="text-[17px] font-semibold text-slate-900 tracking-wide">
+                      {treatment.pulseMode}
+                    </div>
                   </div>
-                  {/* 5-dot Thermal <-> Ablative Balance Arc */}
-                  <div className="flex items-center gap-2 mt-1.5">
-                    {[0, 1, 2, 3, 4].map((dotPos) => {
-                      const active = dotPos === activeTegiDotLeftToRight;
-                      const arcOffsets = [2, 0.5, 0, 0.5, 2];
-                      return (
-                        <span
-                          key={dotPos}
-                          style={{
-                            transform: `translateY(-${arcOffsets[dotPos]}px)`,
-                          }}
-                          className={`rounded-full transition-colors ${
-                            active
-                              ? 'w-2.5 h-2.5 bg-[#2a63c8] shadow-[0_0_4px_rgba(42,99,200,0.75)]'
-                              : 'w-2 h-2 bg-slate-400'
-                          }`}
-                        />
-                      );
-                    })}
+                ) : (
+                  <div className="mt-1 flex flex-col items-center">
+                    <div className="flex items-center gap-2 text-[#2a63c8]">
+                      <ThermalEffectIcon size={22} className="text-[#2a63c8]" />
+                      <span className="text-[15px] font-bold tracking-wide text-[#2a63c8]">
+                        TeGI
+                      </span>
+                      <AblativeEffectIcon size={22} className="text-[#2a63c8]" />
+                    </div>
+                    <div className="flex items-center gap-2 mt-1">
+                      {[0, 1, 2, 3, 4].map((dotPos) => {
+                        const active = dotPos === activeTegiDotLeftToRight;
+                        const arcOffsets = [2, 0.5, 0, 0.5, 2];
+                        return (
+                          <span
+                            key={dotPos}
+                            style={{
+                              transform: `translateY(-${arcOffsets[dotPos]}px)`,
+                            }}
+                            className={`rounded-full transition-colors ${
+                              active
+                                ? 'w-2.5 h-2.5 bg-[#2a63c8] shadow-[0_0_4px_rgba(42,99,200,0.75)]'
+                                : 'w-2 h-2 bg-slate-400'
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
+                )
               ) : (
-                <div className="mt-2 text-xs font-bold text-[#2a63c8] uppercase tracking-wider">
+                <div className="mt-1 text-xs font-bold text-[#2a63c8] uppercase tracking-wider">
                   {treatment.pulseMode} · 1064 nm
                 </div>
               )}
             </div>
+
+            {/* Integrated Split - / + Step Buttons along lower edge of the Central Dial */}
+            <div className="absolute bottom-[26px] left-1/2 -translate-x-1/2 w-[206px] z-10">
+              <SplitStepButtons
+                onDecrement={() => (isEr ? adjustErPower(-1) : adjustNdPower(-1))}
+                onIncrement={() => (isEr ? adjustErPower(1) : adjustNdPower(1))}
+                minusLabel="Decrease power"
+                plusLabel="Increase power"
+                className="w-full h-[42px]"
+              />
+            </div>
           </div>
 
-          {!isEr && (
-            <div className="mt-1">
-              <SplitStepButtons
-                onDecrement={() => adjustNdPower(-1)}
-                onIncrement={() => adjustNdPower(1)}
-                minusLabel="Decrease Nd:YAG power"
-                plusLabel="Increase Nd:YAG power"
-              />
+          {isReady && (
+            <div className="absolute bottom-[18px] left-1/2 -translate-x-1/2 z-20">
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  setFootPedalPressed(true);
+                }}
+                onPointerUp={() => setFootPedalPressed(false)}
+                onPointerLeave={() => setFootPedalPressed(false)}
+                onPointerCancel={() => setFootPedalPressed(false)}
+                className={`px-4 h-[28px] rounded-[4px] border text-[11px] font-extrabold uppercase tracking-wider cursor-pointer transition-all whitespace-nowrap inline-flex items-center gap-1.5 ${
+                  isFiring
+                    ? 'bg-red-600 text-white border-red-900 shadow-[0_0_16px_rgba(220,38,38,0.9)] scale-95'
+                    : 'bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 border-amber-800 shadow hover:brightness-105'
+                }`}
+              >
+                <ClassicRasterImage
+                  assetKey="ready_symbol"
+                  overrides={assetOverrides}
+                  alt=""
+                  className={`w-3.5 h-3.5 object-contain ${
+                    isFiring ? 'brightness-0 invert' : ''
+                  }`}
+                  fallback={<Zap className="w-3.5 h-3.5" />}
+                />
+                <span>{isFiring ? 'Firing...' : 'Hold Pedal'}</span>
+              </button>
             </div>
           )}
         </div>
 
-        {/* RIGHT COLUMN */}
-        <div className="col-span-4 h-full flex flex-col justify-between items-center py-2">
+        {/* RIGHT COLUMN: Water & Air */}
+        <div className="h-full flex flex-col justify-center gap-5 items-center pb-5">
           {isEr ? (
             <>
               {/* Water Flow */}
-              <div className="flex flex-col items-center">
-                <div className="flex items-center gap-2 text-[#2a63c8]">
-                  <WaterFlowIcon size={22} className="text-[#2a63c8]" />
-                  <span className="text-[17px] font-bold">Water</span>
+              <div className="w-full flex flex-col items-center">
+                <div className="w-full flex items-center justify-between px-1 text-[#2a63c8]">
+                  <WaterFlowIcon size={24} className="text-[#2a63c8]" />
+                  <span className="text-[12px] font-semibold text-[#2a63c8]/80 sr-only">
+                    Water
+                  </span>
                 </div>
-                <div className="text-[58px] font-bold leading-none text-slate-950 font-mono-tabular my-1">
-                  {treatment.waterLevel}
-                </div>
+                <HoldToggleSettingValue
+                  value={treatment.waterLevel}
+                  enabled={treatment.waterEnabled}
+                  ariaLabel={`Water flow ${treatment.waterLevel}, ${
+                    treatment.waterEnabled ? 'enabled' : 'disabled'
+                  }. Press and hold to toggle.`}
+                  title="Click and hold to enable/disable water"
+                  onToggleHold={toggleWaterEnabled}
+                />
                 <SplitStepButtons
                   onDecrement={() => adjustWater(-1)}
                   onIncrement={() => adjustWater(1)}
@@ -691,14 +1060,22 @@ export const TreatmentScreen: React.FC<TreatmentScreenProps> = ({ ctrl }) => {
               </div>
 
               {/* Air Flow */}
-              <div className="flex flex-col items-center">
-                <div className="flex items-center gap-2 text-[#2a63c8]">
-                  <AirFlowIcon size={22} className="text-[#2a63c8]" />
-                  <span className="text-[17px] font-bold">Air</span>
+              <div className="w-full flex flex-col items-center">
+                <div className="w-full flex items-center justify-between px-1 text-[#2a63c8]">
+                  <AirFlowIcon size={24} className="text-[#2a63c8]" />
+                  <span className="text-[12px] font-semibold text-[#2a63c8]/80 sr-only">
+                    Air
+                  </span>
                 </div>
-                <div className="text-[58px] font-bold leading-none text-slate-950 font-mono-tabular my-1">
-                  {treatment.airLevel}
-                </div>
+                <HoldToggleSettingValue
+                  value={treatment.airLevel}
+                  enabled={treatment.airEnabled}
+                  ariaLabel={`Air flow ${treatment.airLevel}, ${
+                    treatment.airEnabled ? 'enabled' : 'disabled'
+                  }. Press and hold to toggle.`}
+                  title="Click and hold to enable/disable air"
+                  onToggleHold={toggleAirEnabled}
+                />
                 <SplitStepButtons
                   onDecrement={() => adjustAir(-1)}
                   onIncrement={() => adjustAir(1)}
@@ -708,23 +1085,23 @@ export const TreatmentScreen: React.FC<TreatmentScreenProps> = ({ ctrl }) => {
               </div>
             </>
           ) : (
-            <div className="h-full flex flex-col items-center justify-center gap-3">
+            <div className="h-full flex flex-col items-center justify-center gap-3 w-full">
               <div
-                className={`flex flex-col items-center ${
+                className={`w-full flex flex-col items-center ${
                   treatment.timerEnabled ? 'text-[#2a63c8]' : 'text-slate-400'
                 }`}
               >
-                <div className="flex items-center gap-2">
+                <div className="w-full flex items-center justify-between px-1">
                   <DurationClockIcon
-                    size={22}
+                    size={24}
                     className={
                       treatment.timerEnabled ? 'text-[#2a63c8]' : 'text-slate-400'
                     }
                   />
-                  <span className="text-[19px] font-bold">sec</span>
+                  <span className="text-[20px] font-medium leading-none">sec</span>
                 </div>
                 <div
-                  className={`text-[60px] font-bold leading-none font-mono-tabular my-2 ${
+                  className={`text-[58px] font-bold leading-none font-mono-tabular my-2 ${
                     treatment.timerEnabled ? 'text-slate-950' : 'text-slate-400'
                   }`}
                 >
@@ -755,121 +1132,139 @@ export const TreatmentScreen: React.FC<TreatmentScreenProps> = ({ ctrl }) => {
           )}
         </div>
       </div>
+      </div>
 
-      {/* BOTTOM BAR */}
-      <div className="h-[64px] grid grid-cols-3 items-center border-t border-slate-500/75 pt-1 shrink-0">
-        {/* Comfort Toggle */}
-        <div className="flex items-center justify-start">
+      {/* BOTTOM BAR: Full-width metallic bar extending to bottom edge, split into 3 equal columns */}
+      <div
+        className="w-full h-[58px] grid grid-cols-3 items-center shrink-0 border-t border-[#8a9ab0]/80 overflow-visible relative z-10"
+        style={{
+          background:
+            'linear-gradient(180deg, #b8c4d4 0%, #f5f8fc 18%, #e4ebf4 54%, #b5c2d6 84%, #9aa7bd 100%)',
+          boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.92)',
+        }}
+      >
+        {/* Dotted column dividers at 1/3 and 2/3 */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute left-1/3 top-1 bottom-1.5 border-l-2 border-dotted border-slate-700/75 z-10"
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute left-2/3 top-1 bottom-1.5 border-l-2 border-dotted border-slate-700/75 z-10"
+        />
+
+        {/* Column 1 (1/3 width): Comfort */}
+        <button
+          type="button"
+          onClick={() =>
+            setConsoleSettings((prev) => ({
+              ...prev,
+              comfortDisplay: !prev.comfortDisplay,
+            }))
+          }
+          className={`h-full w-full pb-2 flex items-center justify-center text-[18px] font-bold tracking-tight transition-colors cursor-pointer active:brightness-95 ${
+            consoleSettings.comfortDisplay
+              ? 'bg-[#1e40af]/15 text-[#1e3a8a]'
+              : 'text-slate-950 hover:bg-white/20'
+          }`}
+        >
+          Comfort
+        </button>
+
+        {/* Column 2 (1/3 width): Overflowing Large Round READY & STANDBY Buttons */}
+        <div className="h-full w-full flex items-center justify-center gap-7 relative overflow-visible">
+          {/* LEFT: Red Beam Laser READY Button */}
           <button
             type="button"
-            onClick={() =>
-              setConsoleSettings((prev) => ({
-                ...prev,
-                comfortDisplay: !prev.comfortDisplay,
-              }))
-            }
-            className={`px-5 h-[44px] rounded-[5px] border text-[16px] font-bold cursor-pointer active:translate-y-px ${
-              consoleSettings.comfortDisplay
-                ? 'border-sky-800 bg-[#1e40af] text-white'
-                : 'border-slate-600/80 text-slate-900'
-            }`}
-            style={
-              consoleSettings.comfortDisplay
-                ? undefined
-                : {
-                    background: 'linear-gradient(180deg, #f8fafc 0%, #cbd5e1 100%)',
-                    boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.9)',
-                  }
-            }
-          >
-            Comfort
-          </button>
-        </div>
-
-        {/* READY / STANDBY + Hold Foot Pedal when READY */}
-        <div className="flex items-center justify-center gap-3 relative">
-          <button
-            type="button"
-            aria-label="READY"
+            aria-label="READY — Arm laser"
+            title="Click to arm laser (READY)"
             onClick={() => toggleReady(true)}
-            className={`w-[54px] h-[54px] rounded-full flex items-center justify-center transition-all cursor-pointer ${
+            className={`relative -translate-y-[17px] w-[68px] h-[68px] rounded-full flex items-center justify-center transition-all cursor-pointer shrink-0 z-20 ${
               isReady
-                ? 'ring-4 ring-red-500/80 shadow-[0_0_18px_rgba(220,38,38,0.85)] scale-105'
-                : 'opacity-70 hover:opacity-100'
+                ? 'ring-4 ring-red-500/85 shadow-[0_0_20px_rgba(220,38,38,0.85)] scale-[1.03]'
+                : 'shadow-[0_3px_8px_rgba(15,23,42,0.38)] hover:scale-[1.03]'
             }`}
           >
             <ClassicRasterImage
               assetKey="ready_key"
               overrides={assetOverrides}
               alt="READY"
-              className="w-[52px] h-[52px] object-contain rounded-full"
+              className="w-[68px] h-[68px] object-contain rounded-full"
               fallback={
-                <span className="w-[50px] h-[50px] rounded-full bg-[#0f4c5c] border-2 border-slate-300 flex flex-col items-center justify-center text-red-500 shadow-inner">
-                  <Zap className="w-5 h-5" />
-                  <span className="text-[8px] font-bold text-white leading-none">READY</span>
+                <span className="w-[66px] h-[66px] rounded-full bg-slate-100 border-2 border-slate-400 flex flex-col items-center justify-center text-red-600 shadow-inner">
+                  <Zap className="w-6 h-6" />
+                  <span className="text-[9px] font-bold leading-none">READY</span>
                 </span>
               }
             />
           </button>
 
-          <button
-            type="button"
-            aria-label="STANDBY"
-            onClick={() => toggleReady(false)}
-            className={`w-[54px] h-[54px] rounded-full flex items-center justify-center transition-all cursor-pointer ${
-              !isReady
-                ? 'ring-3 ring-amber-400/80 shadow-[0_0_12px_rgba(245,158,11,0.5)]'
-                : 'opacity-45 hover:opacity-90'
-            }`}
-          >
-            <ClassicRasterImage
-              assetKey="standby_key"
-              overrides={assetOverrides}
-              alt="STANDBY"
-              className="w-[52px] h-[52px] object-contain rounded-full"
-              fallback={
-                <span className="w-[50px] h-[50px] rounded-full bg-[#111827] border-2 border-slate-400 flex flex-col items-center justify-center text-[#f2c200]">
-                  <span className="text-[9px] font-bold leading-none">STBY</span>
-                </span>
-              }
-            />
-          </button>
-
-          {isReady && (
+          {/* RIGHT: Black Background STANDBY (Click = Standby, Press & Hold = Shut Down Unit) */}
+          <div className="relative -translate-y-[17px] flex items-center justify-center shrink-0 z-20">
+            {shutdownProgress > 0 && (
+              <div className="absolute -top-7 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded bg-slate-950/90 text-[#f2c200] text-[10px] font-bold whitespace-nowrap pointer-events-none shadow">
+                Hold to shut down...
+              </div>
+            )}
             <button
               type="button"
-              onPointerDown={(e) => {
-                e.preventDefault();
-                setFootPedalPressed(true);
+              aria-label="STANDBY — Click for Standby, press and hold to shut down"
+              title="Click for Standby · Press & hold to shut down"
+              onPointerDown={handleStandbyPointerDown}
+              onPointerUp={cancelShutdownHold}
+              onPointerLeave={cancelShutdownHold}
+              onPointerCancel={cancelShutdownHold}
+              onClick={() => {
+                if (holdTriggeredRef.current) return;
+                toggleReady(false);
               }}
-              onPointerUp={() => setFootPedalPressed(false)}
-              onPointerLeave={() => setFootPedalPressed(false)}
-              onPointerCancel={() => setFootPedalPressed(false)}
-              className={`px-3.5 h-[44px] rounded-[6px] border text-xs font-extrabold uppercase tracking-wider cursor-pointer transition-all whitespace-nowrap ${
-                isFiring
-                  ? 'bg-red-600 text-white border-red-900 shadow-[0_0_16px_rgba(220,38,38,0.9)] scale-95'
-                  : 'bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 border-amber-800 shadow'
+              className={`relative w-[68px] h-[68px] rounded-full flex items-center justify-center transition-all cursor-pointer ${
+                !isReady
+                  ? 'ring-3 ring-amber-400/85 shadow-[0_3px_12px_rgba(245,158,11,0.45)]'
+                  : 'shadow-[0_3px_8px_rgba(15,23,42,0.38)] hover:scale-[1.03]'
               }`}
             >
-              {isFiring ? 'Firing...' : 'Hold Pedal'}
+              <ClassicRasterImage
+                assetKey="standby_key"
+                overrides={assetOverrides}
+                alt="STANDBY"
+                className="w-[68px] h-[68px] object-contain rounded-full"
+                fallback={
+                  <span className="w-[66px] h-[66px] rounded-full bg-[#111827] border-2 border-slate-400 flex flex-col items-center justify-center text-[#f2c200]">
+                    <span className="text-[10px] font-bold leading-none">STBY</span>
+                  </span>
+                }
+              />
+              {shutdownProgress > 0 && (
+                <svg
+                  viewBox="0 0 76 76"
+                  className="absolute -inset-1 w-[76px] h-[76px] -rotate-90 pointer-events-none"
+                >
+                  <circle
+                    cx="38"
+                    cy="38"
+                    r="34"
+                    fill="none"
+                    stroke="#dc2626"
+                    strokeWidth="4.5"
+                    strokeLinecap="round"
+                    strokeDasharray={2 * Math.PI * 34}
+                    strokeDashoffset={2 * Math.PI * 34 * (1 - shutdownProgress)}
+                  />
+                </svg>
+              )}
             </button>
-          )}
+          </div>
         </div>
 
-        {/* More Button */}
-        <div className="flex items-center justify-end">
-          <button
-            type="button"
-            onClick={() => setScreen('more')}
-            className="px-6 h-[44px] rounded-[5px] border border-slate-600/80 text-[16px] font-bold text-slate-900 cursor-pointer active:translate-y-px"
-            style={{
-              background: 'linear-gradient(180deg, #f8fafc 0%, #cbd5e1 100%)',
-              boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.9)',
-            }}
-          >
-            More
-          </button>
-        </div>
+        {/* Column 3 (1/3 width): More */}
+        <button
+          type="button"
+          onClick={() => setScreen('more')}
+          className="h-full w-full pb-2 flex items-center justify-center text-[18px] font-bold tracking-tight text-slate-950 hover:bg-white/20 transition-colors cursor-pointer active:brightness-95"
+        >
+          More
+        </button>
       </div>
     </div>
   );

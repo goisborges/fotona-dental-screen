@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  WifiOff,
   X,
   ZoomIn,
 } from 'lucide-react';
@@ -59,6 +60,9 @@ export const DriveReferencePanel: React.FC<DriveReferencePanelProps> = ({
   const [needsAuth, setNeedsAuth] = useState(true);
   const [user, setUser] = useState<User | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
 
   const [customFolders, setCustomFolders] = useState<DriveFolderCollection[]>(() => {
     try {
@@ -114,11 +118,24 @@ export const DriveReferencePanel: React.FC<DriveReferencePanelProps> = ({
   }, [savedMappings]);
 
   useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  useEffect(() => {
     const unsubscribe = initDriveAuth(
       (authedUser, token) => {
         setUser(authedUser);
         setNeedsAuth(false);
-        loadAllFolders(allFolders, token);
+        if (typeof navigator === 'undefined' || navigator.onLine) {
+          loadAllFolders(allFolders, token);
+        }
       },
       () => {
         setNeedsAuth(true);
@@ -132,6 +149,10 @@ export const DriveReferencePanel: React.FC<DriveReferencePanelProps> = ({
     foldersToLoad: DriveFolderCollection[] = allFolders,
     tokenOverride?: string
   ) => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setError('Google Drive requires an active internet connection.');
+      return;
+    }
     const token = tokenOverride || getDriveAccessToken();
     if (!token) {
       setNeedsAuth(true);
@@ -173,6 +194,10 @@ export const DriveReferencePanel: React.FC<DriveReferencePanelProps> = ({
   };
 
   const handleLogin = async () => {
+    if (!isOnline) {
+      setError('Connect to Wi-Fi or the internet to sign in with Google.');
+      return;
+    }
     setIsLoggingIn(true);
     setError(null);
     try {
@@ -317,6 +342,26 @@ export const DriveReferencePanel: React.FC<DriveReferencePanelProps> = ({
         )}
       </div>
 
+      {!isOnline && (
+        <div
+          role="status"
+          className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 flex items-start gap-2.5 text-left"
+        >
+          <WifiOff className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            <div className="text-xs font-semibold text-amber-950">
+              Offline Mode — Google Drive Unavailable
+            </div>
+            <p className="text-[11px] text-amber-800 leading-relaxed">
+              Live Google Drive folders and Google Sign-In require an internet
+              connection. All 4 laser consoles, preset catalogs, TeGI tissue
+              effects, and Teaching slide PNG exports remain fully available
+              offline.
+            </p>
+          </div>
+        </div>
+      )}
+
       {needsAuth ? (
         <div className="rounded-lg border border-slate-200 bg-slate-50 p-5 text-center space-y-4">
           <div className="mx-auto w-10 h-10 rounded-lg bg-sky-50 border border-sky-100 flex items-center justify-center text-sky-600">
@@ -337,8 +382,8 @@ export const DriveReferencePanel: React.FC<DriveReferencePanelProps> = ({
             <button
               type="button"
               onClick={handleLogin}
-              disabled={isLoggingIn}
-              className="gsi-material-button"
+              disabled={isLoggingIn || !isOnline}
+              className="gsi-material-button disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <div className="gsi-material-button-state" />
               <div className="gsi-material-button-content-wrapper">
@@ -451,10 +496,10 @@ export const DriveReferencePanel: React.FC<DriveReferencePanelProps> = ({
             </button>
             <button
               type="button"
-              disabled={loading}
+              disabled={loading || !isOnline}
               onClick={() => loadAllFolders()}
               title="Reload Drive folders"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium bg-slate-900 hover:bg-slate-800 text-white rounded-md transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium bg-slate-900 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-md transition-colors whitespace-nowrap"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             </button>

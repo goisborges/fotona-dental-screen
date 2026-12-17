@@ -19,6 +19,7 @@ import { renderTeachingScreenshotPng } from '../utils/exportScreenshot';
 
 import { GuiAssetOverrides } from '../data/guiAssets';
 import { areSettingsModified, getProtocolStepSettings } from '../data/protocols';
+import { ClassicLiveSnapshot } from '../classic/WindowsClassicConsole';
 
 interface TeachingStudioPanelProps {
   activeModelProfile: LaserModelProfile;
@@ -28,6 +29,7 @@ interface TeachingStudioPanelProps {
   handpieces: HandpieceSpec[];
   pinnedReference: DriveImageFile | null;
   guiAssets: GuiAssetOverrides;
+  classicSnapshot?: ClassicLiveSnapshot | null;
   slides: TeachingSlide[];
   onAddSlide: (slide: TeachingSlide) => void;
   onRemoveSlide: (id: string) => void;
@@ -41,6 +43,7 @@ export const TeachingStudioPanel: React.FC<TeachingStudioPanelProps> = ({
   handpieces,
   pinnedReference,
   guiAssets,
+  classicSnapshot,
   slides,
   onAddSlide,
   onRemoveSlide,
@@ -70,8 +73,23 @@ export const TeachingStudioPanel: React.FC<TeachingStudioPanelProps> = ({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
 
-  const effectiveTitle = slideTitle.trim() || activeProtocol.name;
-  const effectiveNotes = clinicalNotes.trim() || activeProtocol.clinicalNote;
+  const isClassic =
+    activeModelProfile.guiPlatform === 'windows-classic' && Boolean(classicSnapshot);
+  const liveSettings =
+    isClassic && classicSnapshot ? classicSnapshot.settings : settings;
+  const liveProtocolName =
+    isClassic && classicSnapshot ? classicSnapshot.procedureName : activeProtocol.name;
+  const liveProtocolCategory =
+    isClassic && classicSnapshot
+      ? classicSnapshot.categoryLabel
+      : activeProtocol.category;
+  const liveProtocolNote =
+    isClassic && classicSnapshot
+      ? classicSnapshot.clinicalNote
+      : activeProtocol.clinicalNote;
+
+  const effectiveTitle = slideTitle.trim() || liveProtocolName;
+  const effectiveNotes = clinicalNotes.trim() || liveProtocolNote;
 
   const handleCapture = async (autoDownload: boolean) => {
     setIsExporting(true);
@@ -82,10 +100,12 @@ export const TeachingStudioPanel: React.FC<TeachingStudioPanelProps> = ({
           ? 'annotated-slide'
           : layout;
 
-      const isModified = areSettingsModified(
-        settings,
-        getProtocolStepSettings(activeProtocol, activeStepNumber)
-      );
+      const isModified = isClassic
+        ? false
+        : areSettingsModified(
+            liveSettings,
+            getProtocolStepSettings(activeProtocol, activeStepNumber)
+          );
 
       const dataUrl = await renderTeachingScreenshotPng({
         title: effectiveTitle,
@@ -93,9 +113,9 @@ export const TeachingStudioPanel: React.FC<TeachingStudioPanelProps> = ({
         courseName: courseName.trim(),
         clinicalNotes: effectiveNotes,
         layout: chosenLayout,
-        settings,
-        protocolName: activeProtocol.name,
-        protocolCategory: activeProtocol.category,
+        settings: liveSettings,
+        protocolName: liveProtocolName,
+        protocolCategory: liveProtocolCategory,
         isModified,
         pinnedReference,
         guiAssets,
@@ -110,9 +130,9 @@ export const TeachingStudioPanel: React.FC<TeachingStudioPanelProps> = ({
         courseName: courseName.trim(),
         clinicalNotes: effectiveNotes,
         layout: chosenLayout,
-        settings: { ...settings },
-        protocolName: activeProtocol.name,
-        protocolCategory: activeProtocol.category,
+        settings: { ...liveSettings },
+        protocolName: liveProtocolName,
+        protocolCategory: liveProtocolCategory,
         createdAt: new Date().toLocaleTimeString([], {
           hour: '2-digit',
           minute: '2-digit',
@@ -155,7 +175,8 @@ export const TeachingStudioPanel: React.FC<TeachingStudioPanelProps> = ({
           Teaching Screenshot Studio
         </h2>
         <p className="text-xs text-slate-500">
-          Export PNG slides for {activeModelProfile.name} (16:10 Fotona screen)
+          Export PNG slides for {activeModelProfile.name} (
+          {activeModelProfile.guiPlatform === 'windows-classic' ? '4:3' : '16:10'} Fotona screen)
         </p>
       </div>
 
@@ -221,7 +242,7 @@ export const TeachingStudioPanel: React.FC<TeachingStudioPanelProps> = ({
             type="text"
             value={slideTitle}
             onChange={(e) => setSlideTitle(e.target.value)}
-            placeholder={activeProtocol.name}
+            placeholder={liveProtocolName}
             className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:border-sky-600"
           />
         </div>
@@ -271,7 +292,7 @@ export const TeachingStudioPanel: React.FC<TeachingStudioPanelProps> = ({
             rows={3}
             value={clinicalNotes}
             onChange={(e) => setClinicalNotes(e.target.value)}
-            placeholder={activeProtocol.clinicalNote}
+            placeholder={liveProtocolNote}
             className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:border-sky-600"
           />
         </div>

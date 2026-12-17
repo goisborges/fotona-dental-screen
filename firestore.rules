@@ -1,0 +1,81 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidModelId(id) {
+      return id in ['skypulse', 'lightwalker-ii', 'lightwalker-max', 'lightwalker-ne'];
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'marcos.borges@nationaldental.com'
+      );
+    }
+
+    function isValidSystemAsset(data, modelId) {
+      return data.keys().hasAll(['modelId', 'imageDataUrl', 'updatedAt', 'updatedByUid']) &&
+        data.keys().hasOnly(['modelId', 'imageDataUrl', 'updatedAt', 'updatedByUid']) &&
+        data.modelId is string &&
+        data.modelId.size() <= 32 &&
+        data.modelId == modelId &&
+        isValidModelId(data.modelId) &&
+        data.imageDataUrl is string &&
+        data.imageDataUrl.size() >= 20 &&
+        data.imageDataUrl.size() <= 280000 &&
+        data.imageDataUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$') &&
+        data.updatedAt is timestamp &&
+        data.updatedByUid is string &&
+        data.updatedByUid.size() >= 1 &&
+        data.updatedByUid.size() <= 128 &&
+        data.updatedByUid == request.auth.uid;
+    }
+
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    match /systemAssets/{modelId} {
+      allow get: if isValidId(modelId) && isValidModelId(modelId);
+      allow list: if false;
+      allow create: if isAdmin() &&
+        isValidId(modelId) &&
+        isValidModelId(modelId) &&
+        isValidSystemAsset(incoming(), modelId) &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(modelId) &&
+        isValidModelId(modelId) &&
+        isValidSystemAsset(incoming(), modelId) &&
+        incoming().modelId == existing().modelId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['imageDataUrl', 'updatedAt', 'updatedByUid']);
+      allow delete: if isAdmin() && isValidId(modelId) && isValidModelId(modelId);
+    }
+  }
+}

@@ -19,16 +19,22 @@ import {
   Wavelength,
 } from './types/laser';
 import {
+  GUI_PLATFORMS,
+  GUI_PLATFORM_ORDER,
   LASER_MODEL_LIST,
   LASER_MODEL_PROFILES,
   clampSettingsToModel,
   getDefaultHandpiecesForModel,
   getDefaultProtocolsForModel,
   getModelStorageKeys,
+  getModelsForGuiPlatform,
   isValidLaserModelId,
 } from './data/laserModels';
-import { LightWalkerConsole } from './components/LightWalkerConsole';
-import { ClassicConsole } from './classic/ClassicConsole';
+import { AndroidGuiConsole } from './components/AndroidGuiConsole';
+import {
+  ClassicLiveSnapshot,
+  WindowsClassicConsole,
+} from './classic/WindowsClassicConsole';
 import { DriveReferencePanel } from './components/DriveReferencePanel';
 import { TeachingStudioPanel } from './components/TeachingStudioPanel';
 import { GuiAssetsPanel } from './components/GuiAssetsPanel';
@@ -38,12 +44,24 @@ import {
   ModelSummaryInfo,
   SystemPickerModal,
 } from './components/SystemPickerModal';
+import { User } from 'firebase/auth';
 import {
   GuiAssetOverrides,
   loadGuiAssets,
   saveGuiAssets,
 } from './data/guiAssets';
+import { signInWithGoogleDrive } from './services/driveAuth';
+import {
+  fetchGlobalSystemPhotos,
+  loadCachedSystemPhotos,
+  optimizeSystemPhotoFile,
+  publishGlobalSystemPhoto,
+  resetGlobalSystemPhoto,
+  subscribeFirebaseUser,
+} from './services/systemAssetsSync';
 import { renderTeachingScreenshotPng } from './utils/exportScreenshot';
+import { useOfflinePwa } from './hooks/useOfflinePwa';
+import { OfflineControls } from './components/OfflineControls';
 import { Camera, PanelRight, PinOff } from 'lucide-react';
 
 const ACTIVE_MODEL_KEY = 'lightwalker_active_model_v1';
@@ -53,6 +71,7 @@ const HANDPIECES_CATALOG_KEY = 'lightwalker_handpieces_catalog_v1';
 const CATALOG_MIGRATION_V3_KEY = 'lightwalker_catalog_migration_v3';
 const SKYPULSE_DIODE_MIGRATION_V1_KEY = 'lightwalker_skypulse_diode_migration_v1';
 const SKYPULSE_BUILTIN_SYNC_V2_KEY = 'lightwalker_skypulse_builtin_sync_v2';
+const LIGHTWALKER_NE_DEFAULT_SYNC_V1_KEY = 'lightwalker_ne_lwfullr_default_v1';
 const SYSTEM_SETTINGS_KEY = 'lightwalker_system_settings_v1';
 
 function createDefaultSystemSettings(): SystemSettings {
@@ -229,6 +248,14 @@ function loadModelProtocols(
             ];
           }
         }
+        if (modelId === 'lightwalker-ne') {
+          const syncedNe =
+            localStorage.getItem(LIGHTWALKER_NE_DEFAULT_SYNC_V1_KEY) === '1';
+          const hasImportMeta = Boolean(localStorage.getItem(keys.importMeta));
+          if (!syncedNe && !hasImportMeta) {
+            return defaults.map(normalizeProto);
+          }
+        }
         return parsed.map(normalizeProto);
       }
     }
@@ -261,7 +288,11 @@ function getModelSummary(modelId: LaserModelId): ModelSummaryInfo {
       modelId === 'skypulse' &&
       !hasImportMeta &&
       localStorage.getItem(SKYPULSE_BUILTIN_SYNC_V2_KEY) !== '1';
-    if (raw && !skipStaleSkyPulseCache) {
+    const skipStaleNeCache =
+      modelId === 'lightwalker-ne' &&
+      !hasImportMeta &&
+      localStorage.getItem(LIGHTWALKER_NE_DEFAULT_SYNC_V1_KEY) !== '1';
+    if (raw && !skipStaleSkyPulseCache && !skipStaleNeCache) {
       const parsed = JSON.parse(raw) as LaserProtocol[];
       if (Array.isArray(parsed) && parsed.length > 0) {
         return {
@@ -330,11 +361,54 @@ export default function App() {
   const [rightTab, setRightTab] = useState<'studio' | 'drive' | 'admin'>('studio');
   const [adminSubTab, setAdminSubTab] = useState<'procedures' | 'handpieces' | 'assets'>('procedures');
   const [guiAssets, setGuiAssets] = useState<GuiAssetOverrides>(() => loadGuiAssets());
+  const [systemPhotos, setSystemPhotos] = useState<Partial<Record<LaserModelId, string>>>(() =>
+    loadCachedSystemPhotos()
+  );
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [pinnedReference, setPinnedReference] = useState<DriveImageFile | null>(null);
   const [showCompareBanner, setShowCompareBanner] = useState<boolean>(true);
   const [slides, setSlides] = useState<TeachingSlide[]>([]);
+  const [classicSnapshot, setClassicSnapshot] =
+    useState<ClassicLiveSnapshot | null>(null);
   const [quickCapturing, setQuickCapturing] = useState<boolean>(false);
   const [systemSettings, setSystemSettings] = useState<SystemSettings>(loadSystemSettings);
+  const pwa = useOfflinePwa((syncedPhotos) => {
+    setSystemPhotos(syncedPhotos);
+  });
+
+  useEffect(() => {
+    const unsubscribe = subscribeFirebaseUser(setFirebaseUser);
+    fetchGlobalSystemPhotos()
+      .then((remote) => {
+        setSystemPhotos(remote);
+      })
+      .catch(() => {
+        // Keep warm cache or bundled defaults on transient fetch errors
+      });
+    return unsubscribe;
+  }, []);
+
+  const handleSignInAdmin = async () => {
+    const res = await signInWithGoogleDrive();
+    if (res?.user) {
+      setFirebaseUser(res.user);
+    }
+  };
+
+  const handleUploadSystemPhoto = async (modelId: LaserModelId, file: File) => {
+    const optimized = await optimizeSystemPhotoFile(file);
+    await publishGlobalSystemPhoto(modelId, optimized);
+    setSystemPhotos((prev) => ({ ...prev, [modelId]: optimized }));
+  };
+
+  const handleResetSystemPhoto = async (modelId: LaserModelId) => {
+    await resetGlobalSystemPhoto(modelId);
+    setSystemPhotos((prev) => {
+      const next = { ...prev };
+      delete next[modelId];
+      return next;
+    });
+  };
 
   const consoleSectionRef = useRef<HTMLDivElement>(null);
   const companionSectionRef = useRef<HTMLElement>(null);
@@ -374,6 +448,8 @@ export default function App() {
       } else if (activeModelId === 'skypulse') {
         localStorage.setItem(SKYPULSE_DIODE_MIGRATION_V1_KEY, '1');
         localStorage.setItem(SKYPULSE_BUILTIN_SYNC_V2_KEY, '1');
+      } else if (activeModelId === 'lightwalker-ne') {
+        localStorage.setItem(LIGHTWALKER_NE_DEFAULT_SYNC_V1_KEY, '1');
       }
     } catch {
       // Ignore storage quota errors
@@ -759,6 +835,7 @@ export default function App() {
 
     setLastSavedModelId(nextModelId);
     setActiveModelId(nextModelId);
+    setClassicSnapshot(null);
     setHandpieces(nextHandpieces);
     setProtocols(nextProtocols);
     setActiveProtocol(nextInitial);
@@ -969,19 +1046,38 @@ export default function App() {
   const handleQuickCapture = async () => {
     setQuickCapturing(true);
     try {
-      const isModified = areSettingsModified(
-        settings,
-        getProtocolStepSettings(activeProtocol, activeStepNumber)
-      );
+      const useClassic =
+        activeModelProfile.guiPlatform === 'windows-classic' &&
+        Boolean(classicSnapshot);
+      const exportSettings =
+        useClassic && classicSnapshot ? classicSnapshot.settings : settings;
+      const exportName =
+        useClassic && classicSnapshot
+          ? classicSnapshot.procedureName
+          : activeProtocol.name;
+      const exportCategory =
+        useClassic && classicSnapshot
+          ? classicSnapshot.categoryLabel
+          : activeProtocol.category;
+      const exportNote =
+        useClassic && classicSnapshot
+          ? classicSnapshot.clinicalNote
+          : activeProtocol.clinicalNote;
+      const isModified = useClassic
+        ? false
+        : areSettingsModified(
+            exportSettings,
+            getProtocolStepSettings(activeProtocol, activeStepNumber)
+          );
       const dataUrl = await renderTeachingScreenshotPng({
-        title: activeProtocol.name,
+        title: exportName,
         presenter: 'Dr. Marcos Borges',
         courseName: `Fotona ${activeModelProfile.name} Clinical Training`,
-        clinicalNotes: activeProtocol.clinicalNote,
+        clinicalNotes: exportNote,
         layout: 'annotated-slide',
-        settings,
-        protocolName: activeProtocol.name,
-        protocolCategory: activeProtocol.category,
+        settings: exportSettings,
+        protocolName: exportName,
+        protocolCategory: exportCategory,
         isModified,
         pinnedReference,
         guiAssets,
@@ -991,14 +1087,14 @@ export default function App() {
 
       const slide: TeachingSlide = {
         id: `slide-${Date.now()}`,
-        title: activeProtocol.name,
+        title: exportName,
         presenter: 'Dr. Marcos Borges',
         courseName: `Fotona ${activeModelProfile.name} Clinical Training`,
-        clinicalNotes: activeProtocol.clinicalNote,
+        clinicalNotes: exportNote,
         layout: 'annotated-slide',
-        settings: { ...settings },
-        protocolName: activeProtocol.name,
-        protocolCategory: activeProtocol.category,
+        settings: { ...exportSettings },
+        protocolName: exportName,
+        protocolCategory: exportCategory,
         createdAt: new Date().toLocaleTimeString([], {
           hour: '2-digit',
           minute: '2-digit',
@@ -1010,7 +1106,7 @@ export default function App() {
 
       const link = document.createElement('a');
       link.href = dataUrl;
-      link.download = `${activeProtocol.name
+      link.download = `${exportName
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')}.png`;
       document.body.appendChild(link);
@@ -1096,13 +1192,26 @@ export default function App() {
               aria-label="Switch Fotona laser system"
               className="px-3 py-2 text-xs font-semibold text-slate-800 bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500 cursor-pointer whitespace-nowrap"
             >
-              {LASER_MODEL_LIST.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name} ({m.wavelengths.includes('Nd:YAG') ? 'Er + Nd' : 'Er:YAG'})
-                </option>
+              {GUI_PLATFORM_ORDER.map((platformId) => (
+                <optgroup
+                  key={platformId}
+                  label={GUI_PLATFORMS[platformId].name}
+                >
+                  {getModelsForGuiPlatform(platformId).map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name} (
+                      {m.wavelengths.includes('Nd:YAG') ? 'Er + Nd' : 'Er:YAG'})
+                    </option>
+                  ))}
+                </optgroup>
               ))}
               <option value="__open_picker__">Open System Launcher...</option>
             </select>
+
+            <OfflineControls
+              pwa={pwa}
+              cachedCustomPhotoCount={Object.keys(systemPhotos).length}
+            />
 
             <button
               type="button"
@@ -1160,8 +1269,8 @@ export default function App() {
               </div>
             )}
 
-            {activeModelId === 'lightwalker-ne' ? (
-              <ClassicConsole
+            {activeModelProfile.guiPlatform === 'windows-classic' ? (
+              <WindowsClassicConsole
                 key={consoleSessionKey}
                 profile={activeModelProfile}
                 protocols={protocols}
@@ -1169,9 +1278,10 @@ export default function App() {
                 pinnedDriveFile={pinnedReference}
                 onImportProtocols={handleImportModelProtocols}
                 onRequestSystemPicker={() => handleRequestSystemPicker('power-on')}
+                onSnapshotChange={setClassicSnapshot}
               />
             ) : (
-              <LightWalkerConsole
+              <AndroidGuiConsole
                 activeModelProfile={activeModelProfile}
                 consoleSessionKey={consoleSessionKey}
                 settings={settings}
@@ -1252,6 +1362,7 @@ export default function App() {
                 handpieces={handpieces}
                 pinnedReference={pinnedReference}
                 guiAssets={guiAssets}
+                classicSnapshot={classicSnapshot}
                 slides={slides}
                 onAddSlide={(slide) => setSlides((prev) => [slide, ...prev])}
                 onRemoveSlide={(id) =>
@@ -1319,11 +1430,17 @@ export default function App() {
                   />
                 ) : (
                   <GuiAssetsPanel
+                    activeModelProfile={activeModelProfile}
                     assets={guiAssets}
                     onChangeAssets={(next) => {
                       setGuiAssets(next);
                       saveGuiAssets(next);
                     }}
+                    systemPhotos={systemPhotos}
+                    firebaseUser={firebaseUser}
+                    onSignInAdmin={handleSignInAdmin}
+                    onUploadSystemPhoto={handleUploadSystemPhoto}
+                    onResetSystemPhoto={handleResetSystemPhoto}
                   />
                 )}
               </div>
@@ -1399,6 +1516,7 @@ export default function App() {
         lastSavedModelId={lastSavedModelId}
         reason={pickerReason}
         modelSummaries={modelSummaries}
+        systemPhotos={systemPhotos}
         onSelectModel={handleSelectLaserModel}
         onDismiss={() => setShowSystemPicker(false)}
       />
@@ -1406,7 +1524,7 @@ export default function App() {
       <footer className="border-t border-slate-200 bg-white px-6 py-3 mt-4">
         <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
           <span>
-            LightWalker Studio — {activeModelProfile.name} Dental Laser Training & Parameter Simulator
+            LightWalker Studio — {activeModelProfile.name} ({GUI_PLATFORMS[activeModelProfile.guiPlatform].name}) Dental Laser Training &amp; Parameter Simulator
           </span>
           <span>
             Educational simulation only; always verify parameters on the clinical laser system.

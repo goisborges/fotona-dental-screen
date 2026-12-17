@@ -5,7 +5,7 @@ import {
   computeSpotAreaCm2,
   syncSettingsPowerAndEnergy,
 } from '../data/protocols';
-import { clampSettingsToModel } from '../data/laserModels';
+import { clampSettingsToModel } from '../data/modelClamping';
 import {
   EnergyDisplayMetric,
   HandpieceSpec,
@@ -41,6 +41,13 @@ export interface UploadedTxtPresetSource {
 
 export const UPLOADED_CLASSIC_TXT_PRESETS: UploadedTxtPresetSource[] = [
   {
+    id: 'lwfullR',
+    label: 'Expanded Sub-Grouped Full Catalog (lwfullR · Default)',
+    description: '242 procedures across 11 specialties with nested sub-groups & R-SWEEPS teeth',
+    url: '/assets/aistudio/lwfullR_9c1d74e4.txt',
+    fileName: 'lwfullR.txt',
+  },
+  {
     id: 'lwmemcfg03',
     label: 'Full 9-Tile Classic + R-SWEEPS (lwmemcfg03)',
     description: '205 procedures across all 9 Classic groups including Upper & Lower R-SWEEPS teeth',
@@ -53,13 +60,6 @@ export const UPLOADED_CLASSIC_TXT_PRESETS: UploadedTxtPresetSource[] = [
     description: '44 procedures for classic 2×2 firmware (Hard Tissue, Soft Tissue, Oral Surgery, Aesthetic)',
     url: '/assets/aistudio/lwmemcfg01_8b1f03ae.txt',
     fileName: 'lwmemcfg01.txt',
-  },
-  {
-    id: 'lwfullR',
-    label: 'Expanded Sub-Grouped Full Catalog (lwfullR)',
-    description: '242 procedures across 11 specialties with nested sub-groups & R-SWEEPS teeth',
-    url: '/assets/aistudio/lwfullR_9c1d74e4.txt',
-    fileName: 'lwfullR.txt',
   },
   {
     id: 'lwfull',

@@ -442,3 +442,110 @@ export const CLASSIC_ICON_LEGEND: ClassicIconLegendItem[] = [
     isFullColor: true,
   },
 ];
+
+export function ClassicOpenFolderIcon({
+  size = 28,
+  className,
+  title,
+  ...rest
+}: ClassicIconProps): React.JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 36 30"
+      height={size}
+      width={Math.round((size * 36) / 30)}
+      fill="none"
+      className={className}
+      {...a11yProps(title)}
+      {...rest}
+    >
+      {title ? <title>{title}</title> : null}
+      <defs>
+        <linearGradient id="lwFolderBack" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#fde68a" />
+          <stop offset="100%" stopColor="#d99b26" />
+        </linearGradient>
+        <linearGradient id="lwFolderFront" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#fef3c7" />
+          <stop offset="55%" stopColor="#fcd34d" />
+          <stop offset="100%" stopColor="#d97706" />
+        </linearGradient>
+        <linearGradient id="lwFolderArrow" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#86efac" />
+          <stop offset="100%" stopColor="#16a34a" />
+        </linearGradient>
+      </defs>
+      {/* Folder back tab & body */}
+      <path
+        d="M3.5 8.5 H13.5 L15.8 11.2 H28.5 V25.5 H3.5 Z"
+        fill="url(#lwFolderBack)"
+        stroke="#785315"
+        strokeWidth="1.2"
+        strokeLinejoin="round"
+      />
+      {/* Open tilted front flap */}
+      <path
+        d="M3.5 25.5 L7.5 14 H32.5 L28.5 25.5 Z"
+        fill="url(#lwFolderFront)"
+        stroke="#785315"
+        strokeWidth="1.2"
+        strokeLinejoin="round"
+      />
+      {/* Inner highlight edge */}
+      <line x1="8.2" y1="15.1" x2="30.8" y2="15.1" stroke="#fffbeb" strokeWidth="1" />
+      {/* Curved green open arrow */}
+      <path
+        d="M14.5 9.2 C16.5 3.6, 23.2 3.2, 26.2 7.2 L28.6 5.2 L28.8 12.2 L21.8 11.2 L24.2 9.1 C21.8 6.4, 17.4 6.6, 15.8 9.8 Z"
+        fill="url(#lwFolderArrow)"
+        stroke="#14532d"
+        strokeWidth="1"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+export function ClassicSaveFloppyIcon({
+  size = 26,
+  className,
+  title,
+  ...rest
+}: ClassicIconProps): React.JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 30 30"
+      height={size}
+      width={size}
+      fill="none"
+      className={className}
+      {...a11yProps(title)}
+      {...rest}
+    >
+      {title ? <title>{title}</title> : null}
+      <defs>
+        <linearGradient id="lwFloppyBody" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#1d4ed8" />
+          <stop offset="55%" stopColor="#1e40af" />
+          <stop offset="100%" stopColor="#172554" />
+        </linearGradient>
+      </defs>
+      {/* Classic 3.5" floppy shell */}
+      <path
+        d="M3.5 3.5 H23.5 L26.5 6.5 V26.5 H3.5 Z"
+        fill="url(#lwFloppyBody)"
+        stroke="#0f172a"
+        strokeWidth="1.3"
+        strokeLinejoin="round"
+      />
+      {/* Top metal shutter / white inset */}
+      <rect x="7.5" y="4" width="13" height="9" rx="0.8" fill="#f8fafc" stroke="#1e293b" strokeWidth="1" />
+      {/* Shutter notch */}
+      <rect x="14.5" y="5.2" width="3.5" height="6.4" rx="0.5" fill="#1e3a8a" />
+      {/* Bottom white write-on label */}
+      <rect x="6.5" y="16.2" width="17" height="9.2" rx="0.8" fill="#ffffff" stroke="#1e293b" strokeWidth="1" />
+      <line x1="8.8" y1="19.2" x2="21.2" y2="19.2" stroke="#94a3b8" strokeWidth="1.1" />
+      <line x1="8.8" y1="22.1" x2="19.2" y2="22.1" stroke="#cbd5e1" strokeWidth="1.1" />
+    </svg>
+  );
+}
+

@@ -1,0 +1,78 @@
+{
+  "entities": {
+    "SystemAsset": {
+      "title": "SystemAsset",
+      "description": "Global card thumbnail override for a Fotona laser system model in the startup System Picker.",
+      "type": "object",
+      "properties": {
+        "modelId": {
+          "type": "string",
+          "description": "Laser model identifier",
+          "enum": [
+            "skypulse",
+            "lightwalker-ii",
+            "lightwalker-max",
+            "lightwalker-ne"
+          ],
+          "maxLength": 32,
+          "pattern": "^(skypulse|lightwalker-ii|lightwalker-max|lightwalker-ne)$"
+        },
+        "imageDataUrl": {
+          "type": "string",
+          "description": "Optimized 4:3 thumbnail image data URL",
+          "minLength": 20,
+          "maxLength": 280000,
+          "pattern": "^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when photo was published"
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "UID of verified admin who uploaded the photo",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "modelId",
+        "imageDataUrl",
+        "updatedAt",
+        "updatedByUid"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized administrator marker document.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": [
+            "admin"
+          ],
+          "maxLength": 16
+        }
+      },
+      "required": [
+        "role"
+      ]
+    }
+  },
+  "firestore": {
+    "/systemAssets/{modelId}": {
+      "schema": {
+        "$ref": "#/entities/SystemAsset"
+      },
+      "description": "Publicly readable laser system card photos managed by verified admins."
+    },
+    "/admins/{uid}": {
+      "schema": {
+        "$ref": "#/entities/AdminUser"
+      },
+      "description": "Admin role allowlist."
+    }
+  }
+}

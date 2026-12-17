@@ -1708,7 +1708,7 @@ export const ProcedureAdminPanel: React.FC<ProcedureAdminPanelProps> = ({
           className="hidden"
         />
 
-        {activeModelProfile.id === 'lightwalker-ne' && (
+        {activeModelProfile.guiPlatform === 'windows-classic' && (
           <button
             type="button"
             onClick={() => setShowClassicImporter(true)}

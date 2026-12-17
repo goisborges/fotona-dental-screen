@@ -13,6 +13,7 @@ import {
   HandpieceSpec,
   LaserModelProfile,
   LaserProtocol,
+  LaserSettings,
 } from '../types/laser';
 import { CategoryGridScreen } from './CategoryGridScreen';
 import {
@@ -27,7 +28,16 @@ import { MoreMenuScreen } from './MoreMenuScreen';
 import { ProcedureListScreen } from './ProcedureListScreen';
 import { SplashScreen } from './SplashScreen';
 import { TreatmentScreen } from './TreatmentScreen';
-import { useClassicConsole } from './useClassicConsole';
+import { TouchscreenCursorOverlay } from '../components/TouchscreenCursorOverlay';
+import { ClassicScreenId, useClassicConsole } from './useClassicConsole';
+
+export interface ClassicLiveSnapshot {
+  screen: ClassicScreenId;
+  procedureName: string;
+  categoryLabel: string;
+  clinicalNote: string;
+  settings: LaserSettings;
+}
 
 interface ClassicConsoleProps {
   profile: LaserModelProfile;
@@ -40,6 +50,7 @@ interface ClassicConsoleProps {
     sourceLabel?: string
   ) => void;
   onRequestSystemPicker: () => void;
+  onSnapshotChange?: (snapshot: ClassicLiveSnapshot) => void;
 }
 
 export const ClassicConsole: React.FC<ClassicConsoleProps> = ({
@@ -49,6 +60,7 @@ export const ClassicConsole: React.FC<ClassicConsoleProps> = ({
   pinnedDriveFile,
   onImportProtocols,
   onRequestSystemPicker,
+  onSnapshotChange,
 }) => {
   const ctrl = useClassicConsole(profile, protocols, handpieces);
   const [importModalOpen, setImportModalOpen] = useState(false);
@@ -72,6 +84,69 @@ export const ClassicConsole: React.FC<ClassicConsoleProps> = ({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+
+  useEffect(() => {
+    if (!onSnapshotChange) return;
+    const t = ctrl.treatment;
+    const matchedHp = handpieces.find(
+      (h) =>
+        h.shortCode.toUpperCase() === t.handpieceCode.toUpperCase() ||
+        h.id.toUpperCase() === t.handpieceCode.toUpperCase()
+    );
+    const matchedProto = protocols.find(
+      (p) => p.name.toUpperCase() === t.procedureName.toUpperCase()
+    );
+    const screenTitlePrefix =
+      ctrl.screen === 'treatment'
+        ? t.procedureName
+        : ctrl.screen === 'splash'
+        ? 'LightWalker NE Boot Screen'
+        : ctrl.screen === 'categories'
+        ? 'Clinical Categories Menu'
+        : ctrl.screen === 'subcategories'
+        ? `${ctrl.selectedCategory} Subcategories`
+        : ctrl.screen === 'procedures'
+        ? `${ctrl.selectedCategory}${ctrl.selectedSubCategory ? ` · ${ctrl.selectedSubCategory}` : ''} Procedures`
+        : ctrl.screen === 'more'
+        ? 'System Setup & More Menu'
+        : 'Icon Legend & Help';
+    onSnapshotChange({
+      screen: ctrl.screen,
+      procedureName: screenTitlePrefix,
+      categoryLabel: t.categoryLabel || ctrl.selectedCategory || 'EXPERT',
+      clinicalNote:
+        matchedProto?.clinicalNote ||
+        `LightWalker NE (Windows Classic GUI) · ${t.wavelength} · ${t.handpieceCode} · ${t.pulseMode} · ${t.energyMj} mJ · ${t.frequencyHz} Hz`,
+      settings: {
+        wavelength: t.wavelength,
+        pulseMode: t.pulseMode,
+        energyMj: t.energyMj,
+        powerW: t.powerW,
+        fluenceJcm2: t.fluenceJcm2,
+        centerDialMetric: t.metric,
+        frequencyHz: t.frequencyHz,
+        timerSec: t.timerSec,
+        timerEnabled: t.timerEnabled,
+        waterLevel: t.waterLevel,
+        airLevel: t.airLevel,
+        waterEnabled: t.waterEnabled && t.waterLevel > 0,
+        airEnabled: t.airEnabled && t.airLevel > 0,
+        sprayEnabled: t.waterEnabled || t.airEnabled,
+        aimingBeam: ctrl.consoleSettings.pilotBrightness,
+        handpieceId: matchedHp?.id ?? t.handpieceCode,
+        dualPulse: t.pulseMode === 'SWEEPS' || t.pulseMode === 'R-SWEEPS',
+      },
+    });
+  }, [
+    ctrl.screen,
+    ctrl.treatment,
+    ctrl.selectedCategory,
+    ctrl.selectedSubCategory,
+    ctrl.consoleSettings.pilotBrightness,
+    handpieces,
+    protocols,
+    onSnapshotChange,
+  ]);
 
   const handleQuickLoadDefaultTxt = async () => {
     const first = UPLOADED_CLASSIC_TXT_PRESETS[0];
@@ -172,7 +247,7 @@ export const ClassicConsole: React.FC<ClassicConsoleProps> = ({
             >
               <Upload className="w-3.5 h-3.5" />
               <span>
-                {quickLoadingTxt ? 'Loading lwmemcfg03.txt...' : 'Quick Load lwmemcfg03.txt'}
+                {quickLoadingTxt ? 'Loading lwfullR.txt...' : 'Quick Load lwfullR.txt'}
               </span>
             </button>
           )}
@@ -200,12 +275,13 @@ export const ClassicConsole: React.FC<ClassicConsoleProps> = ({
 
           <button
             type="button"
-            onClick={() =>
+            onClick={() => {
+              ctrl.setCategoryPage(0);
               ctrl.setConsoleSettings((p) => ({
                 ...p,
                 categoryLayout: p.categoryLayout === 'full9' ? 'classic4' : 'full9',
-              }))
-            }
+              }));
+            }}
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 cursor-pointer"
           >
             {ctrl.consoleSettings.categoryLayout === 'full9' ? (
@@ -214,7 +290,7 @@ export const ClassicConsole: React.FC<ClassicConsoleProps> = ({
               <Grid2x2 className="w-3.5 h-3.5" />
             )}
             <span>
-              {ctrl.consoleSettings.categoryLayout === 'full9' ? '9-Tile' : '4-Tile'}
+              {ctrl.consoleSettings.categoryLayout === 'full9' ? '3×3 Grid' : '2×2 Grid'}
             </span>
           </button>
 
@@ -245,6 +321,7 @@ export const ClassicConsole: React.FC<ClassicConsoleProps> = ({
 
       {/* Optional Photographic Bezel + Responsive 800x600 4:3 Touchscreen */}
       <div
+        data-console-capture-target="true"
         className={
           ctrl.consoleSettings.showBezel
             ? 'rounded-[22px] p-4 sm:p-6 bg-gradient-to-b from-[#2b303a] via-[#1c2028] to-[#12151b] border-2 border-slate-700 shadow-[0_22px_45px_rgba(15,23,42,0.45)]'
@@ -282,7 +359,7 @@ export const ClassicConsole: React.FC<ClassicConsoleProps> = ({
         {/* Responsive 4:3 LCD Viewport */}
         <div
           ref={stageRef}
-          className="w-full flex justify-center overflow-hidden rounded-[8px] border-2 border-slate-950 bg-slate-900"
+          className="teaching-cursor-surface box-content relative w-full flex justify-center overflow-hidden rounded-[8px] border-2 border-slate-950 bg-slate-900"
           style={{ height: `${Math.round(600 * scale)}px` }}
         >
           <div
@@ -314,6 +391,7 @@ export const ClassicConsole: React.FC<ClassicConsoleProps> = ({
               </div>
             )}
           </div>
+          <TouchscreenCursorOverlay />
         </div>
       </div>
 

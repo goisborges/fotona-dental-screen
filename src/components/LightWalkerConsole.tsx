@@ -45,6 +45,7 @@ import {
 } from './LightWalkerIcons';
 import { TeGIWidget } from './TeGIWidget';
 import { SystemSettingsOverlay } from './SystemSettingsOverlay';
+import { TouchscreenCursorOverlay } from './TouchscreenCursorOverlay';
 
 interface LightWalkerConsoleProps {
   activeModelProfile: LaserModelProfile;
@@ -1097,6 +1098,7 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
 
   return (
     <div className="bg-[#23262B] rounded-2xl border border-[#383D45] p-3.5 sm:p-5 shadow-md">
+      <div data-console-capture-target="true" className="bg-[#23262B] rounded-xl p-1 -m-1">
       {/* Embossed Fotona Bezel Branding */}
       <div className="flex items-center justify-between px-2 pb-2.5">
         <span className="text-[11px] font-medium text-slate-400">
@@ -1132,7 +1134,7 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
       {/* Inner Matte Screen Glass Frame (Fixed 16:10 Fotona Screen Ratio = 1024x640, Responsively Scaled) */}
       <div
         ref={screenHostRef}
-        className="relative w-full aspect-[16/10] bg-[#F2F6F8] text-[#1E242B] rounded-lg border-2 border-[#141619] overflow-hidden shadow-inner"
+        className="teaching-cursor-surface relative w-full aspect-[16/10] bg-[#F2F6F8] text-[#1E242B] rounded-lg border-2 border-[#141619] overflow-hidden shadow-inner"
       >
         <div
           style={{
@@ -1607,16 +1609,23 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
                         : 'bg-[#0B131F] hover:bg-[#182436] mb-[2px]'
                     }`}
                   >
-                    {activePopover === 'wavelength' ? (
-                      <WaveTileIcon size={64} color="#1C2127" />
-                    ) : guiAssets.wavelengthTileIcon ? (
+                    {guiAssets.wavelengthTileIcon ? (
                       <img
                         src={guiAssets.wavelengthTileIcon}
                         alt="Wavelength"
-                        className="w-[66px] h-[66px] object-contain mix-blend-screen"
+                        className={`w-[66px] h-[66px] object-contain ${
+                          activePopover === 'wavelength'
+                            ? 'invert mix-blend-multiply'
+                            : 'mix-blend-screen'
+                        }`}
                       />
                     ) : (
-                      <WaveTileIcon size={64} color="#FFFFFF" />
+                      <WaveTileIcon
+                        size={64}
+                        color={
+                          activePopover === 'wavelength' ? '#1C2127' : '#FFFFFF'
+                        }
+                      />
                     )}
                   </button>
 
@@ -1636,16 +1645,23 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
                         : 'bg-[#0B131F] hover:bg-[#182436] mb-[2px]'
                     }`}
                   >
-                    {activePopover === 'handpiece' ? (
-                      <HandpieceTileIcon size={64} color="#1C2127" />
-                    ) : guiAssets.handpieceTileIcon ? (
+                    {guiAssets.handpieceTileIcon ? (
                       <img
                         src={guiAssets.handpieceTileIcon}
                         alt="Handpiece"
-                        className="w-[66px] h-[66px] object-contain mix-blend-screen"
+                        className={`w-[66px] h-[66px] object-contain ${
+                          activePopover === 'handpiece'
+                            ? 'invert mix-blend-multiply'
+                            : 'mix-blend-screen'
+                        }`}
                       />
                     ) : (
-                      <HandpieceTileIcon size={64} color="#FFFFFF" />
+                      <HandpieceTileIcon
+                        size={64}
+                        color={
+                          activePopover === 'handpiece' ? '#1C2127' : '#FFFFFF'
+                        }
+                      />
                     )}
                   </button>
 
@@ -1663,16 +1679,23 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
                         : 'bg-[#0B131F] hover:bg-[#182436] mb-[2px]'
                     }`}
                   >
-                    {activePopover === 'pulse' ? (
-                      <PulseTileIcon size={64} color="#1C2127" />
-                    ) : guiAssets.pulseTileIcon ? (
+                    {guiAssets.pulseTileIcon ? (
                       <img
                         src={guiAssets.pulseTileIcon}
                         alt="Pulse Mode"
-                        className="w-[66px] h-[66px] object-contain mix-blend-screen"
+                        className={`w-[66px] h-[66px] object-contain ${
+                          activePopover === 'pulse'
+                            ? 'invert mix-blend-multiply'
+                            : 'mix-blend-screen'
+                        }`}
                       />
                     ) : (
-                      <PulseTileIcon size={64} color="#FFFFFF" />
+                      <PulseTileIcon
+                        size={64}
+                        color={
+                          activePopover === 'pulse' ? '#1C2127' : '#FFFFFF'
+                        }
+                      />
                     )}
                   </button>
 
@@ -3271,6 +3294,8 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
             </div>
           )}
         </div>
+        <TouchscreenCursorOverlay />
+      </div>
       </div>
 
       {/* Console Footswitch & Delivered Energy Bar positioned cleanly below the 16:10 screen glass */}

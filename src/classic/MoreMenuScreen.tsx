@@ -3,7 +3,9 @@ import { X } from 'lucide-react';
 import { DriveImageFile } from '../types/laser';
 import {
   CLASSIC_ASSET_DEFAULT_PATHS,
+  CLASSIC_CATEGORY_ART_ITEMS,
   ClassicAssetKey,
+  resolveClassicAssetUrl,
 } from './assets';
 import { DEFAULT_CLASSIC_RANGE_RULES, parseClassicRangeFile } from './classicRanges';
 import {
@@ -63,7 +65,7 @@ export const MoreMenuScreen: React.FC<MoreMenuScreenProps> = ({
   const [sprayTestActive, setSprayTestActive] = useState(false);
   const [calStep, setCalStep] = useState(1);
   const [refillPct, setRefillPct] = useState(0);
-  const [assetKeyTarget, setAssetKeyTarget] = useState<ClassicAssetKey>('fotona_logo');
+  const [assetKeyTarget, setAssetKeyTarget] = useState<ClassicAssetKey>('cat_hard_tissue');
   const [assetUrlInput, setAssetUrlInput] = useState('');
   const [rangeError, setRangeError] = useState<string | null>(null);
 
@@ -674,23 +676,69 @@ export const MoreMenuScreen: React.FC<MoreMenuScreenProps> = ({
                     )}
                   </div>
 
-                  <div className="p-2.5 rounded bg-white border border-slate-300 space-y-2">
-                    <div className="font-bold text-slate-900">
-                      Classic PNG / Drive Asset Overrides
+                  <div className="p-2.5 rounded bg-white border border-slate-300 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="font-bold text-slate-900">
+                        Application Group &amp; Classic Icons
+                      </div>
+                      {assetOverrides[assetKeyTarget] && (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
+                          Custom Override
+                        </span>
+                      )}
                     </div>
-                    <select
-                      value={assetKeyTarget}
-                      onChange={(e) =>
-                        setAssetKeyTarget(e.target.value as ClassicAssetKey)
-                      }
-                      className="w-full px-2 py-1.5 rounded border border-slate-400 bg-white"
-                    >
-                      {Object.keys(CLASSIC_ASSET_DEFAULT_PATHS).map((k) => (
-                        <option key={k} value={k}>
-                          {k}
-                        </option>
-                      ))}
-                    </select>
+
+                    {/* Visual 3x3 Quick-Pick Grid for the 9 Application Group Icons */}
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {CLASSIC_CATEGORY_ART_ITEMS.map((item) => {
+                        const isSelected = assetKeyTarget === item.key;
+                        const isOverridden = Boolean(assetOverrides[item.key]);
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            onClick={() => setAssetKeyTarget(item.key)}
+                            className={`p-1.5 rounded border text-center flex flex-col items-center gap-1 cursor-pointer transition-colors ${
+                              isSelected
+                                ? 'border-[#2a63c8] bg-sky-50 ring-1 ring-[#2a63c8]'
+                                : 'border-slate-300 bg-[#dcdcdc] hover:bg-[#e7e7e7]'
+                            }`}
+                          >
+                            <img
+                              src={resolveClassicAssetUrl(item.key, assetOverrides)}
+                              alt={item.label}
+                              className="h-8 w-auto object-contain"
+                            />
+                            <span className="text-[9px] font-bold text-slate-900 leading-tight line-clamp-1">
+                              {item.label}
+                              {isOverridden ? ' *' : ''}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex items-center gap-2.5 p-2 rounded bg-[#dcdcdc] border border-slate-300">
+                      <img
+                        src={resolveClassicAssetUrl(assetKeyTarget, assetOverrides)}
+                        alt={assetKeyTarget}
+                        className="h-11 w-11 object-contain shrink-0"
+                      />
+                      <select
+                        value={assetKeyTarget}
+                        onChange={(e) =>
+                          setAssetKeyTarget(e.target.value as ClassicAssetKey)
+                        }
+                        className="flex-1 px-2 py-1.5 rounded border border-slate-400 bg-white text-xs font-semibold"
+                      >
+                        {Object.keys(CLASSIC_ASSET_DEFAULT_PATHS).map((k) => (
+                          <option key={k} value={k}>
+                            {k}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
                     <div className="flex gap-2">
                       <input
                         type="text"
@@ -740,6 +788,20 @@ export const MoreMenuScreen: React.FC<MoreMenuScreenProps> = ({
                           Use Pinned Drive Image
                         </button>
                       )}
+                      {assetOverrides[assetKeyTarget] && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = { ...assetOverrides };
+                            delete next[assetKeyTarget];
+                            updateAssetOverrides(next);
+                            showToast(`Restored default icon for ${assetKeyTarget}`);
+                          }}
+                          className="px-2.5 py-1 rounded border border-amber-500 bg-amber-50 text-amber-900 font-bold cursor-pointer"
+                        >
+                          Reset Selected
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -748,7 +810,7 @@ export const MoreMenuScreen: React.FC<MoreMenuScreenProps> = ({
                         }}
                         className="px-2.5 py-1 rounded border border-slate-400 bg-white font-bold cursor-pointer"
                       >
-                        Clear Overrides
+                        Clear All
                       </button>
                     </div>
                   </div>

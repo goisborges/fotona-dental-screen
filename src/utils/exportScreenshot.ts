@@ -1,3 +1,4 @@
+import { domToCanvas } from 'modern-screenshot';
 import {
   HANDPIECES,
   computeFluenceJcm2,
@@ -12,7 +13,6 @@ import {
   HandpieceSpec,
   LaserModelProfile,
   LaserSettings,
-  ProtocolCategory,
 } from '../types/laser';
 
 interface RenderTeachingScreenshotParams {
@@ -23,12 +23,85 @@ interface RenderTeachingScreenshotParams {
   layout: ExportLayout;
   settings: LaserSettings;
   protocolName: string;
-  protocolCategory: ProtocolCategory;
+  protocolCategory: string;
   isModified?: boolean;
   pinnedReference?: DriveImageFile | null;
   guiAssets?: GuiAssetOverrides;
   handpieces?: HandpieceSpec[];
   modelProfile?: LaserModelProfile;
+  capturedConsoleCanvas?: HTMLCanvasElement | null;
+}
+
+export async function captureLiveConsoleCanvas(): Promise<HTMLCanvasElement | null> {
+  if (typeof document === 'undefined') return null;
+  const target = document.querySelector(
+    '[data-console-capture-target="true"]'
+  ) as HTMLElement | null;
+  if (!target) return null;
+
+  const rect = target.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+
+  const captureScale = Math.max(
+    2,
+    Math.min(3, Number((1600 / Math.max(320, rect.width)).toFixed(2)))
+  );
+
+  const filter = (node: Node) => {
+    if (node instanceof HTMLElement && node.dataset.captureIgnore === 'true') {
+      return false;
+    }
+    return true;
+  };
+
+  try {
+    return await domToCanvas(target, {
+      scale: captureScale,
+      timeout: 10000,
+      filter,
+      fetch: {
+        requestInit: { mode: 'cors', cache: 'force-cache' },
+      },
+      font:
+        typeof navigator !== 'undefined' && !navigator.onLine
+          ? false
+          : { preferredFormat: 'woff2' },
+    });
+  } catch {
+    try {
+      return await domToCanvas(target, {
+        scale: captureScale,
+        timeout: 8000,
+        filter,
+        font: false,
+      });
+    } catch {
+      return null;
+    }
+  }
+}
+
+function drawContainedCanvas(
+  ctx: CanvasRenderingContext2D,
+  source: HTMLCanvasElement,
+  boxX: number,
+  boxY: number,
+  boxW: number,
+  boxH: number,
+  pad = 0
+) {
+  const innerW = Math.max(1, boxW - pad * 2);
+  const innerH = Math.max(1, boxH - pad * 2);
+  const scale = Math.min(innerW / source.width, innerH / source.height);
+  const drawW = source.width * scale;
+  const drawH = source.height * scale;
+  const dx = boxX + pad + (innerW - drawW) / 2;
+  const dy = boxY + pad + (innerH - drawH) / 2;
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(source, dx, dy, drawW, drawH);
+  ctx.restore();
 }
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -273,7 +346,9 @@ async function drawLightWalkerScreen(
   ctx.fillStyle = '#D1D9E0';
   ctx.fillRect(sx + iconBoxW - 1 * u, lowerRowY, 1 * u, lowerRowH);
 
-  const catIconUrl = params.guiAssets?.categoryIcons?.[params.protocolCategory];
+  const catIconUrl = (
+    params.guiAssets?.categoryIcons as Record<string, string | undefined> | undefined
+  )?.[params.protocolCategory];
   if (catIconUrl) {
     try {
       const catImg = await loadImage(catIconUrl);
@@ -1300,9 +1375,31 @@ export async function renderTeachingScreenshotPng(
     }
   }
 
+  const liveCanvas =
+    params.capturedConsoleCanvas !== undefined
+      ? params.capturedConsoleCanvas
+      : await captureLiveConsoleCanvas();
+
   const isConsoleOnly = params.layout === 'console-only';
   const width = 1600;
-  // Console-only matches the Fotona bezel + 16:10 (1024x640) screen proportions directly (1600x1070)
+
+  if (isConsoleOnly && liveCanvas && liveCanvas.width > 0 && liveCanvas.height > 0) {
+    const pad = 28;
+    const innerW = width - pad * 2;
+    const innerH = Math.round((innerW * liveCanvas.height) / liveCanvas.width);
+    const height = innerH + pad * 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Unable to initialize export canvas.');
+    ctx.fillStyle = '#181A1F';
+    ctx.fillRect(0, 0, width, height);
+    drawContainedCanvas(ctx, liveCanvas, 0, 0, width, height, pad);
+    return canvas.toDataURL('image/png');
+  }
+
+  // Fallback height or annotated/split layouts
   const height = isConsoleOnly ? 1070 : 960;
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -1355,7 +1452,11 @@ export async function renderTeachingScreenshotPng(
       ctx.fillText('Reference preview unavailable', 240, 368);
     }
 
-    await drawLightWalkerScreen(ctx, 804, 112, 756, 512, params);
+    if (liveCanvas && liveCanvas.width > 0 && liveCanvas.height > 0) {
+      drawContainedCanvas(ctx, liveCanvas, 804, 112, 756, 512, 4);
+    } else {
+      await drawLightWalkerScreen(ctx, 804, 112, 756, 512, params);
+    }
 
     drawRoundedRect(ctx, 40, 646, width - 80, 274, 14);
     ctx.fillStyle = '#FFFFFF';
@@ -1374,7 +1475,7 @@ export async function renderTeachingScreenshotPng(
     return canvas.toDataURL('image/png');
   }
 
-  // Annotated Slide Layout: Exact 16:10 (1024:640) LightWalker console on left + Clinical Parameters & Notes sidebar on right
+  // Annotated Slide Layout: Live console capture on left + Clinical Parameters & Notes sidebar on right
   ctx.fillStyle = '#0F172A';
   ctx.font = '700 32px "Open Sans", sans-serif';
   ctx.fillText(params.title || params.protocolName, 40, 58);
@@ -1388,7 +1489,11 @@ export async function renderTeachingScreenshotPng(
   ].filter(Boolean);
   ctx.fillText(subtitleParts.join('  ·  '), 40, 90);
 
-  await drawLightWalkerScreen(ctx, 36, 112, 1024, 768, params);
+  if (liveCanvas && liveCanvas.width > 0 && liveCanvas.height > 0) {
+    drawContainedCanvas(ctx, liveCanvas, 36, 112, 1024, 768, 4);
+  } else {
+    await drawLightWalkerScreen(ctx, 36, 112, 1024, 768, params);
+  }
 
   // Right-side Clinical Parameters & Teaching Notes card
   const cardX = 1084;
@@ -1514,7 +1619,7 @@ export async function renderTeachingScreenshotPng(
   ctx.fillStyle = '#64748B';
   ctx.font = '500 13px "Open Sans", sans-serif';
   ctx.fillText(
-    `LightWalker Studio  ·  Fotona ${params.modelProfile?.bezelTitle ?? 'LightWalker II'} Interface`,
+    `LightWalker Studio  ·  Fotona ${params.modelProfile?.bezelTitle || params.modelProfile?.name || 'LightWalker II'} Interface`,
     40,
     920
   );

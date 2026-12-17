@@ -77,6 +77,8 @@ export interface ClassicTreatmentState {
   powerW: number;
   waterLevel: number;
   airLevel: number;
+  waterEnabled: boolean;
+  airEnabled: boolean;
   timerSec: number;
   timerEnabled: boolean;
   fluenceJcm2?: number;
@@ -144,11 +146,26 @@ function inferTileColor(label: string): ClassicCategoryTile['colorTheme'] {
   return 'slate';
 }
 
+const GRID_3X3_DEFAULT_SYNC_KEY = 'classicConsole.grid_3x3_default_v1';
+
 function loadSettings(): ClassicConsoleSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return DEFAULT_CLASSIC_SETTINGS;
-    return { ...DEFAULT_CLASSIC_SETTINGS, ...(JSON.parse(raw) as Partial<ClassicConsoleSettings>) };
+    const parsed = raw ? (JSON.parse(raw) as Partial<ClassicConsoleSettings>) : {};
+    const merged: ClassicConsoleSettings = {
+      ...DEFAULT_CLASSIC_SETTINGS,
+      ...parsed,
+    };
+    if (localStorage.getItem(GRID_3X3_DEFAULT_SYNC_KEY) !== '1') {
+      merged.categoryLayout = 'full9';
+      try {
+        localStorage.setItem(GRID_3X3_DEFAULT_SYNC_KEY, '1');
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(merged));
+      } catch {
+        // ignore storage errors
+      }
+    }
+    return merged;
   } catch {
     return DEFAULT_CLASSIC_SETTINGS;
   }
@@ -217,6 +234,8 @@ function createInitialTreatment(
     powerW: clamped.powerW,
     waterLevel: clamped.waterLevel,
     airLevel: clamped.airLevel,
+    waterEnabled: true,
+    airEnabled: true,
     timerSec: 60,
     timerEnabled: false,
     metric: 'mJ',
@@ -397,9 +416,17 @@ export function useClassicConsole(
       });
     }
 
-    // Ensure EXPERT and FAVOURITES always exist if omitted from data file
+    // Ensure EXPERT and FAVOURITES always exist if omitted from data file.
+    // In classic lwmemcfg03 (#app 0..8), EXPERT (5) and FAVOURITES (6) sit
+    // immediately before R-SWEEPS UPPER TEETH (7) and R-SWEEPS LOWER TEETH (8).
+    const rSweepsInsertIdx = result.findIndex((t) =>
+      t.label.toUpperCase().startsWith('R-SWEEPS UPPER')
+    );
+    const hasHardTissue = seen.has('HARD TISSUE');
+    const extras: ClassicCategoryTile[] = [];
+
     if (!seen.has('EXPERT')) {
-      result.push({
+      extras.push({
         id: 'cat-EXPERT',
         label: 'EXPERT',
         colorTheme: 'indigo',
@@ -409,7 +436,7 @@ export function useClassicConsole(
       });
     }
     if (!seen.has('FAVOURITES') && !seen.has('FAVORITES') && !seen.has('CUSTOM')) {
-      result.push({
+      extras.push({
         id: 'cat-FAVOURITES',
         label: 'FAVOURITES',
         colorTheme: 'slate',
@@ -417,6 +444,14 @@ export function useClassicConsole(
         subCategories: [],
         procedureCount: favourites.length,
       });
+    }
+
+    if (extras.length > 0) {
+      if (hasHardTissue && rSweepsInsertIdx >= 0) {
+        result.splice(rSweepsInsertIdx, 0, ...extras);
+      } else {
+        result.push(...extras);
+      }
     }
 
     return result;
@@ -590,6 +625,16 @@ export function useClassicConsole(
     [isReady, playTone, stopFiring]
   );
 
+  const shutdownUnit = useCallback(() => {
+    stopFiring();
+    setIsReady(false);
+    playTone(740, 0.11, 0.08);
+    window.setTimeout(() => playTone(520, 0.14, 0.08), 100);
+    window.setTimeout(() => playTone(360, 0.22, 0.07), 210);
+    setScreen('splash');
+    showToast('LightWalker NE powered off');
+  }, [playTone, showToast, stopFiring]);
+
   const updateTreatmentWithClamp = useCallback(
     (updater: (prev: ClassicTreatmentState) => ClassicTreatmentState) => {
       setTreatment((prev) => {
@@ -655,6 +700,8 @@ export function useClassicConsole(
           frequencyHz: nextWl === 'Nd:YAG' ? 20 : Math.min(50, prev.frequencyHz),
           waterLevel: nextWl === 'Nd:YAG' ? 0 : 4,
           airLevel: nextWl === 'Nd:YAG' ? 0 : 4,
+          waterEnabled: nextWl === 'Er:YAG',
+          airEnabled: nextWl === 'Er:YAG',
           timerEnabled: nextWl === 'Nd:YAG',
           timerSec: 60,
         };
@@ -686,6 +733,10 @@ export function useClassicConsole(
         powerW: s.powerW,
         waterLevel: s.waterLevel,
         airLevel: s.airLevel,
+        waterEnabled:
+          s.waterEnabled ?? (s.sprayEnabled !== false && s.waterLevel > 0),
+        airEnabled:
+          s.airEnabled ?? (s.sprayEnabled !== false && s.airLevel > 0),
         timerSec: s.timerSec || 60,
         timerEnabled: s.timerEnabled ?? s.wavelength === 'Nd:YAG',
         fluenceJcm2: s.fluenceJcm2,
@@ -717,6 +768,7 @@ export function useClassicConsole(
       }
       setSelectedCategory(tile.label);
       setSelectedSubCategory(undefined);
+      setCategoryPage(0);
       setProcedurePage(0);
       if (tile.subCategories.length > 1) {
         setScreen('subcategories');
@@ -760,6 +812,9 @@ export function useClassicConsole(
         timerEnabled: t.timerEnabled,
         waterLevel: t.waterLevel,
         airLevel: t.airLevel,
+        waterEnabled: t.waterEnabled,
+        airEnabled: t.airEnabled,
+        sprayEnabled: t.waterEnabled || t.airEnabled,
         aimingBeam: consoleSettings.pilotBrightness,
         handpieceId: hp?.id ?? t.handpieceCode,
         classicMaxPulseTag: t.isMaxTag,
@@ -822,6 +877,7 @@ export function useClassicConsole(
     playBootChime,
     playTone,
     toggleReady,
+    shutdownUnit,
     setFootPedalPressed,
     updateTreatmentWithClamp,
     switchWavelength,

@@ -4,6 +4,7 @@ export type ClassicAssetKey =
   | 'open_application_folder'
   | 'save_memory'
   | 'ready_key'
+  | 'ready_symbol'
   | 'standby_key'
   | 'cat_hard_tissue'
   | 'cat_soft_tissue_perio'
@@ -29,17 +30,18 @@ export const CLASSIC_ASSET_DEFAULT_PATHS: Record<ClassicAssetKey, string> = {
   fotona_bezel_logo: '/assets/aistudio/fotona_logo_713e480c.png',
   open_application_folder: '/classic-icons/open_application_folder.png',
   save_memory: '/classic-icons/save_memory.png',
-  ready_key: '/classic-icons/ready_key.png',
-  standby_key: '/classic-icons/standby_key.png',
-  cat_hard_tissue: '/classic-icons/category_art/hard_tissue.png',
-  cat_soft_tissue_perio: '/classic-icons/category_art/soft_tissue_perio.png',
-  cat_oral_surgery: '/classic-icons/category_art/oral_surgery.png',
-  cat_aesthetic: '/classic-icons/category_art/aesthetic.png',
-  cat_pbm_pain_management: '/classic-icons/category_art/pbm_pain_management.png',
-  cat_expert: '/classic-icons/category_art/expert.png',
-  cat_favourites: '/classic-icons/category_art/favourites.png',
-  cat_rsweeps_upper: '/classic-icons/category_art/rsweeps_upper.png',
-  cat_rsweeps_lower: '/classic-icons/category_art/rsweeps_lower.png',
+  ready_key: '/assets/aistudio/icon_laser_on_127d8eae.png',
+  ready_symbol: '/assets/aistudio/icon_laser_on_symbol_3d5a284a.png',
+  standby_key: '/assets/aistudio/icon_laser_off_ec85c0e9.png',
+  cat_hard_tissue: '/assets/aistudio/icon_hard_tissue_07179b33.png',
+  cat_soft_tissue_perio: '/assets/aistudio/icon_soft_tissue_perio_3f2e97d6.png',
+  cat_oral_surgery: '/assets/aistudio/icon_oral_surgery_6e607463.png',
+  cat_aesthetic: '/assets/aistudio/icon_aesthetic_00eee344.png',
+  cat_pbm_pain_management: '/assets/aistudio/icon_pbm_pain_management_cbb54c5e.png',
+  cat_expert: '/assets/aistudio/icon_expert_baf32f20.png',
+  cat_favourites: '/assets/aistudio/icon_favourites_ca5f4ab1.png',
+  cat_rsweeps_upper: '/assets/aistudio/icon_r_sweeps_upper_50874a34.png',
+  cat_rsweeps_lower: '/assets/aistudio/icon_r_sweeps_lower_a5bf4b61.png',
   tile_hard_tissue: '/classic-icons/categories/tile_hard_tissue.png',
   tile_soft_tissue_perio: '/classic-icons/categories/tile_soft_tissue_perio.png',
   tile_oral_surgery: '/classic-icons/categories/tile_oral_surgery.png',
@@ -50,6 +52,21 @@ export const CLASSIC_ASSET_DEFAULT_PATHS: Record<ClassicAssetKey, string> = {
   tile_rsweeps_upper: '/classic-icons/categories/tile_rsweeps_upper.png',
   tile_rsweeps_lower: '/classic-icons/categories/tile_rsweeps_lower.png',
 };
+
+export const CLASSIC_CATEGORY_ART_ITEMS: Array<{
+  key: ClassicAssetKey;
+  label: string;
+}> = [
+  { key: 'cat_hard_tissue', label: 'HARD TISSUE' },
+  { key: 'cat_soft_tissue_perio', label: 'SOFT TISSUE-PERIO' },
+  { key: 'cat_oral_surgery', label: 'ORAL SURGERY' },
+  { key: 'cat_aesthetic', label: 'AESTHETIC' },
+  { key: 'cat_pbm_pain_management', label: 'PBM, PAIN MANAGEMENT' },
+  { key: 'cat_expert', label: 'EXPERT' },
+  { key: 'cat_favourites', label: 'FAVOURITES' },
+  { key: 'cat_rsweeps_upper', label: 'R-SWEEPS UPPER' },
+  { key: 'cat_rsweeps_lower', label: 'R-SWEEPS LOWER' },
+];
 
 export const CLASSIC_ASSET_OVERRIDES_KEY = 'classicConsole.assetOverrides';
 
@@ -83,21 +100,28 @@ export function resolveClassicAssetUrl(
   return CLASSIC_ASSET_DEFAULT_PATHS[key];
 }
 
-export function resolveCategoryArtKey(label: string): {
+function matchCategoryArtKey(raw: string): {
   artKey: ClassicAssetKey;
   tileKey: ClassicAssetKey;
-} {
-  const u = label.trim().toUpperCase();
-  if (u.includes('HARD TISSUE') || u.includes('RESTOR')) {
+} | null {
+  const u = raw.trim().toUpperCase();
+  if (!u) return null;
+  if (u.includes('HARD TISSUE') || u.includes('RESTOR') || u.includes('PRESERV')) {
     return { artKey: 'cat_hard_tissue', tileKey: 'tile_hard_tissue' };
   }
   if (u.includes('SOFT TISSUE') || u.includes('PERIO')) {
     return { artKey: 'cat_soft_tissue_perio', tileKey: 'tile_soft_tissue_perio' };
   }
-  if (u.includes('ORAL SURG') || u.includes('IMPLANT')) {
+  if (u.includes('ORAL SURG') || u.includes('IMPLANT') || u.includes('APICECT')) {
     return { artKey: 'cat_oral_surgery', tileKey: 'tile_oral_surgery' };
   }
-  if (u.includes('AESTH') || u.includes('NIGHTLASE')) {
+  if (
+    u.includes('AESTH') ||
+    u.includes('NIGHTLASE') ||
+    u.includes('SKIN') ||
+    u.includes('FACIAL') ||
+    u.includes('TEETH AND GUM')
+  ) {
     return { artKey: 'cat_aesthetic', tileKey: 'tile_aesthetic' };
   }
   if (u.includes('PBM') || u.includes('PAIN') || u.includes('COMFORT')) {
@@ -106,7 +130,7 @@ export function resolveCategoryArtKey(label: string): {
   if (u.includes('EXPERT')) {
     return { artKey: 'cat_expert', tileKey: 'tile_expert' };
   }
-  if (u.includes('FAVOUR') || u.includes('FAVOR')) {
+  if (u.includes('FAVOUR') || u.includes('FAVOR') || u === 'CUSTOM') {
     return { artKey: 'cat_favourites', tileKey: 'tile_favourites' };
   }
   if (u.includes('UPPER')) {
@@ -115,5 +139,24 @@ export function resolveCategoryArtKey(label: string): {
   if (u.includes('LOWER')) {
     return { artKey: 'cat_rsweeps_lower', tileKey: 'tile_rsweeps_lower' };
   }
-  return { artKey: 'cat_hard_tissue', tileKey: 'tile_hard_tissue' };
+  if (u.includes('ENDO')) {
+    return { artKey: 'cat_rsweeps_upper', tileKey: 'tile_rsweeps_upper' };
+  }
+  return null;
+}
+
+export function resolveCategoryArtKey(
+  label: string,
+  parentLabel?: string
+): {
+  artKey: ClassicAssetKey;
+  tileKey: ClassicAssetKey;
+} {
+  return (
+    matchCategoryArtKey(label) ??
+    (parentLabel ? matchCategoryArtKey(parentLabel) : null) ?? {
+      artKey: 'cat_hard_tissue',
+      tileKey: 'tile_hard_tissue',
+    }
+  );
 }

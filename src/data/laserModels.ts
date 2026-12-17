@@ -4,25 +4,46 @@ import {
   HANDPIECES,
   LIGHTWALKER_CATEGORIES,
   ND_YAG_MODES,
-  computePowerW,
-  computePowerWFromFluence,
-  getEffectiveSpotMm,
   syncSettingsPowerAndEnergy,
 } from './protocols';
 import { SKYPULSE_BUILT_IN_PROTOCOLS } from './skypulseProtocols';
+import { clampSettingsToModel } from './modelClamping';
+import { parseFotonaClassicTxt } from '../classic/classicImporter';
+import lwfullRRaw from '../classic/data/lwfullR.txt?raw';
 import {
+  GuiPlatformId,
+  GuiPlatformSpec,
   HandpieceSpec,
   LaserModelId,
   LaserModelProfile,
   LaserProtocol,
-  LaserSettings,
-  ProtocolCategory,
-  PulseMode,
 } from '../types/laser';
+
+export { clampSettingsToModel };
+
+export const GUI_PLATFORMS: Record<GuiPlatformId, GuiPlatformSpec> = {
+  android: {
+    id: 'android',
+    name: 'Android GUI',
+    shortLabel: 'Android GUI',
+    description:
+      'Unified modern touch interface shared across SkyPulse, LightWalker II, and LightWalker Max while keeping each system’s power, frequency, and preset limits.',
+  },
+  'windows-classic': {
+    id: 'windows-classic',
+    name: 'Windows Classic GUI',
+    shortLabel: 'Windows Classic GUI',
+    description:
+      'Classic 4:3 Windows-style LightWalker NE/AT interface preloaded with the expanded lwfullR catalog.',
+  },
+};
+
+export const GUI_PLATFORM_ORDER: GuiPlatformId[] = ['android', 'windows-classic'];
 
 export const LASER_MODEL_PROFILES: Record<LaserModelId, LaserModelProfile> = {
   skypulse: {
     id: 'skypulse',
+    guiPlatform: 'android',
     name: 'SkyPulse',
     screenTitle: 'SkyPulse®',
     bezelTitle: 'SkyPulse Interface',
@@ -43,6 +64,7 @@ export const LASER_MODEL_PROFILES: Record<LaserModelId, LaserModelProfile> = {
   },
   'lightwalker-ii': {
     id: 'lightwalker-ii',
+    guiPlatform: 'android',
     name: 'LightWalker II',
     screenTitle: 'LightWalker II',
     bezelTitle: 'LightWalker II Interface',
@@ -63,6 +85,7 @@ export const LASER_MODEL_PROFILES: Record<LaserModelId, LaserModelProfile> = {
   },
   'lightwalker-max': {
     id: 'lightwalker-max',
+    guiPlatform: 'android',
     name: 'LightWalker Max',
     screenTitle: 'LightWalker Max',
     bezelTitle: 'LightWalker Max Interface',
@@ -83,12 +106,13 @@ export const LASER_MODEL_PROFILES: Record<LaserModelId, LaserModelProfile> = {
   },
   'lightwalker-ne': {
     id: 'lightwalker-ne',
+    guiPlatform: 'windows-classic',
     name: 'LightWalker NE',
     screenTitle: 'LightWalker NE',
     bezelTitle: 'LightWalker NE / AT (Classic)',
     subtitle: 'Classic 4:3 Touchscreen (20 W Er / 15 W Nd)',
     description:
-      'Classic LightWalker NE/AT 4:3 touchscreen skin driven dynamically by Fotona .txt memory configs, CSV, or JSON.',
+      'Classic LightWalker NE/AT 4:3 touchscreen preloaded with the expanded sub-grouped lwfullR catalog (242 presets across 11 specialties & R-SWEEPS teeth).',
     wavelengths: ['Er:YAG', 'Nd:YAG'],
     erPulseModes: [...ER_YAG_MODES],
     ndPulseModes: ['MSP', 'SP', 'LP', 'VLP', '15ms', '25ms'],
@@ -233,6 +257,24 @@ export const LASER_MODEL_LIST: LaserModelProfile[] = [
   LASER_MODEL_PROFILES['lightwalker-ne'],
 ];
 
+export function getGuiPlatform(modelId: LaserModelId): GuiPlatformSpec {
+  return GUI_PLATFORMS[LASER_MODEL_PROFILES[modelId].guiPlatform];
+}
+
+export function getModelsForGuiPlatform(
+  platform: GuiPlatformId
+): LaserModelProfile[] {
+  return LASER_MODEL_LIST.filter((m) => m.guiPlatform === platform);
+}
+
+export function isAndroidGuiModel(modelId: LaserModelId): boolean {
+  return LASER_MODEL_PROFILES[modelId].guiPlatform === 'android';
+}
+
+export function isWindowsClassicGuiModel(modelId: LaserModelId): boolean {
+  return LASER_MODEL_PROFILES[modelId].guiPlatform === 'windows-classic';
+}
+
 export function isValidLaserModelId(value: unknown): value is LaserModelId {
   return (
     value === 'skypulse' ||
@@ -265,121 +307,6 @@ export function getDefaultHandpiecesForModel(modelId: LaserModelId): HandpieceSp
   return base;
 }
 
-export function clampSettingsToModel(
-  settings: LaserSettings,
-  profile: LaserModelProfile,
-  handpieces: HandpieceSpec[]
-): LaserSettings {
-  const supportsNd = profile.wavelengths.includes('Nd:YAG');
-  const nextWavelength =
-    settings.wavelength === 'Nd:YAG' && !supportsNd ? 'Er:YAG' : settings.wavelength;
-
-  const isEr = nextWavelength === 'Er:YAG';
-  const validModes: PulseMode[] = isEr
-    ? profile.erPulseModes
-    : profile.ndPulseModes.length > 0
-    ? profile.ndPulseModes
-    : ['MSP'];
-  const nextPulseMode = validModes.includes(settings.pulseMode)
-    ? settings.pulseMode
-    : validModes[0] || 'SSP';
-
-  const matchingHandpieces = handpieces.filter((hp) => hp.wavelength === nextWavelength);
-  const currentHp =
-    matchingHandpieces.find((hp) => hp.id === settings.handpieceId) ||
-    matchingHandpieces[0] ||
-    handpieces[0];
-
-  const modelMaxFreq = isEr ? profile.maxFrequencyErHz : profile.maxFrequencyNdHz;
-  const maxFrequencyHz = Math.min(
-    modelMaxFreq,
-    settings.maxFrequencyHz ?? modelMaxFreq
-  );
-  const frequencyHz = Math.min(
-    maxFrequencyHz,
-    Math.max(1, settings.frequencyHz)
-  );
-
-  const modelMaxPower = isEr ? profile.maxPowerErW : profile.maxPowerNdW;
-  const modelMaxEnergy = isEr ? profile.maxEnergyErMj : profile.maxEnergyNdMj;
-
-  let nextEnergy = settings.energyMj;
-  let nextPower = settings.powerW;
-  let nextFluence = settings.fluenceJcm2;
-  const scaleMaxEnergyMj =
-    settings.scaleMaxEnergyMj !== undefined
-      ? Math.min(modelMaxEnergy, settings.scaleMaxEnergyMj)
-      : isEr && profile.id === 'skypulse'
-      ? Math.min(400, modelMaxEnergy)
-      : undefined;
-  const maxEnergyMj =
-    settings.maxEnergyMj !== undefined
-      ? Math.min(modelMaxEnergy, settings.maxEnergyMj)
-      : scaleMaxEnergyMj;
-
-  if (nextEnergy > modelMaxEnergy) {
-    nextEnergy = modelMaxEnergy;
-  }
-
-  const dualPulse = nextPulseMode === 'SWEEPS' || nextPulseMode === 'R-SWEEPS';
-  const spotMm = getEffectiveSpotMm(settings, currentHp);
-
-  if (settings.centerDialMetric === 'J/cm2' && nextFluence !== undefined) {
-    nextPower = computePowerWFromFluence(nextFluence, spotMm, frequencyHz, dualPulse);
-  } else if (settings.centerDialMetric !== 'W' && settings.centerDialMetric !== 'mW') {
-    nextPower = computePowerW(nextEnergy, frequencyHz, dualPulse);
-  }
-
-  // Enforce model average-power hardware cap (e.g. 4.2 W on SkyPulse)
-  let adjustedFreq = frequencyHz;
-  if (nextPower > modelMaxPower && modelMaxPower > 0) {
-    nextPower = modelMaxPower;
-    const pulsesPerSec = Math.max(0.5, adjustedFreq) * (dualPulse ? 2 : 1);
-    const cappedEnergy = Math.max(5, Math.floor(((modelMaxPower * 1000) / pulsesPerSec) / 5) * 5);
-    if (cappedEnergy < nextEnergy) {
-      nextEnergy = cappedEnergy;
-      nextPower = computePowerW(nextEnergy, adjustedFreq, dualPulse);
-    } else {
-      adjustedFreq = Math.max(
-        1,
-        Math.floor((modelMaxPower * 1000) / (Math.max(5, nextEnergy) * (dualPulse ? 2 : 1)))
-      );
-      nextPower = computePowerW(nextEnergy, adjustedFreq, dualPulse);
-    }
-    if (settings.centerDialMetric === 'J/cm2' && nextFluence !== undefined) {
-      const ratio = modelMaxPower / Math.max(0.01, computePowerWFromFluence(nextFluence, spotMm, adjustedFreq, dualPulse));
-      if (ratio < 1) {
-        nextFluence = Number((nextFluence * ratio).toFixed(1));
-      }
-    }
-  }
-
-  const candidate: LaserSettings = {
-    ...settings,
-    wavelength: nextWavelength,
-    pulseMode: nextPulseMode,
-    dualPulse: dualPulse || undefined,
-    handpieceId: currentHp?.id ?? settings.handpieceId,
-    energyMj: nextEnergy,
-    maxEnergyMj,
-    scaleMaxEnergyMj,
-    powerW: Number(nextPower.toFixed(3)),
-    maxPowerW:
-      settings.maxPowerW !== undefined
-        ? Math.min(modelMaxPower, settings.maxPowerW)
-        : undefined,
-    scaleMaxPowerW:
-      settings.scaleMaxPowerW !== undefined
-        ? Math.min(modelMaxPower, settings.scaleMaxPowerW)
-        : undefined,
-    fluenceJcm2: nextFluence,
-    frequencyHz: adjustedFreq,
-    maxFrequencyHz,
-  };
-
-  return syncSettingsPowerAndEnergy(candidate, currentHp);
-}
-
 export function getDefaultProtocolsForModel(
   modelId: LaserModelId,
   handpieces?: HandpieceSpec[]
@@ -389,8 +316,7 @@ export function getDefaultProtocolsForModel(
   const hpMap = new Map(hpList.map((hp) => [hp.id, hp]));
 
   if (modelId === 'lightwalker-ne') {
-    // Classic LightWalker NE starts with an empty catalog until a .txt / CSV / JSON file is loaded.
-    return [];
+    return parseFotonaClassicTxt(lwfullRRaw, profile, hpList).protocols;
   }
 
   if (modelId === 'lightwalker-ii' || modelId === 'lightwalker-max') {

@@ -187,7 +187,7 @@ export interface TeachingSlide {
   layout: ExportLayout;
   settings: LaserSettings;
   protocolName: string;
-  protocolCategory: ProtocolCategory;
+  protocolCategory: string;
   createdAt: string;
   dataUrl: string;
 }
@@ -223,6 +223,15 @@ export interface SystemSettings {
   sleepTimeout: string; // e.g. '---' or '15:00'
 }
 
+export type GuiPlatformId = 'android' | 'windows-classic';
+
+export interface GuiPlatformSpec {
+  id: GuiPlatformId;
+  name: string;
+  shortLabel: string;
+  description: string;
+}
+
 export type LaserModelId =
   | 'skypulse'
   | 'lightwalker-ii'
@@ -231,6 +240,7 @@ export type LaserModelId =
 
 export interface LaserModelProfile {
   id: LaserModelId;
+  guiPlatform: GuiPlatformId;
   name: string;
   screenTitle: string;
   bezelTitle: string;

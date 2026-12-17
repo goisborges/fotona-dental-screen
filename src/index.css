@@ -16,6 +16,35 @@
   }
 }
 
+@media (hover: hover) and (pointer: fine) {
+  .teaching-cursor-surface,
+  .teaching-cursor-surface * {
+    cursor: none !important;
+  }
+}
+
+@keyframes teaching-ripple-outer {
+  0% {
+    transform: translate(-50%, -50%) scale(0.24);
+    opacity: 0.92;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 0;
+  }
+}
+
+@keyframes teaching-ripple-inner {
+  0% {
+    transform: translate(-50%, -50%) scale(0.16);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(0.72);
+    opacity: 0;
+  }
+}
+
 /* Official Google Sign-In Material Button Styling */
 .gsi-material-button {
   -moz-user-select: none;
