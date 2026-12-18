@@ -44,6 +44,7 @@ interface ClassicConsoleProps {
   protocols: LaserProtocol[];
   handpieces: HandpieceSpec[];
   pinnedDriveFile?: DriveImageFile | null;
+  externalLoadRequest?: { nonce: number; protocol: LaserProtocol } | null;
   onImportProtocols: (
     protocols: LaserProtocol[],
     mode: 'replace' | 'merge',
@@ -58,6 +59,7 @@ export const ClassicConsole: React.FC<ClassicConsoleProps> = ({
   protocols,
   handpieces,
   pinnedDriveFile,
+  externalLoadRequest,
   onImportProtocols,
   onRequestSystemPicker,
   onSnapshotChange,
@@ -65,6 +67,15 @@ export const ClassicConsole: React.FC<ClassicConsoleProps> = ({
   const ctrl = useClassicConsole(profile, protocols, handpieces);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [quickLoadingTxt, setQuickLoadingTxt] = useState(false);
+  const lastHandledLoadNonceRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!externalLoadRequest) return;
+    if (lastHandledLoadNonceRef.current === externalLoadRequest.nonce) return;
+    lastHandledLoadNonceRef.current = externalLoadRequest.nonce;
+    ctrl.loadProcedure(externalLoadRequest.protocol);
+    ctrl.showToast(`Loaded "${externalLoadRequest.protocol.name}"`);
+  }, [externalLoadRequest, ctrl]);
 
   // Responsive 800x600 scaling via ResizeObserver
   const stageRef = useRef<HTMLDivElement>(null);
@@ -129,12 +140,14 @@ export const ClassicConsole: React.FC<ClassicConsoleProps> = ({
         timerEnabled: t.timerEnabled,
         waterLevel: t.waterLevel,
         airLevel: t.airLevel,
-        waterEnabled: t.waterEnabled && t.waterLevel > 0,
-        airEnabled: t.airEnabled && t.airLevel > 0,
+        waterEnabled: t.waterEnabled,
+        airEnabled: t.airEnabled,
         sprayEnabled: t.waterEnabled || t.airEnabled,
         aimingBeam: ctrl.consoleSettings.pilotBrightness,
         handpieceId: matchedHp?.id ?? t.handpieceCode,
         dualPulse: t.pulseMode === 'SWEEPS' || t.pulseMode === 'R-SWEEPS',
+        classicMaxPulseTag: t.isMaxTag,
+        classicEffectIndex: t.tegiIndex,
       },
     });
   }, [

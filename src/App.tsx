@@ -14,6 +14,7 @@ import {
   LaserModelId,
   LaserProtocol,
   LaserSettings,
+  SpeakerPreset,
   SystemSettings,
   TeachingSlide,
   Wavelength,
@@ -37,6 +38,7 @@ import {
 } from './classic/WindowsClassicConsole';
 import { DriveReferencePanel } from './components/DriveReferencePanel';
 import { TeachingStudioPanel } from './components/TeachingStudioPanel';
+import { LahaSpeakerPresetsPanel } from './components/LahaSpeakerPresetsPanel';
 import { GuiAssetsPanel } from './components/GuiAssetsPanel';
 import { ProcedureAdminPanel } from './components/ProcedureAdminPanel';
 import { HandpieceAdminPanel } from './components/HandpieceAdminPanel';
@@ -59,10 +61,23 @@ import {
   resetGlobalSystemPhoto,
   subscribeFirebaseUser,
 } from './services/systemAssetsSync';
+import {
+  deleteCloudSpeakerPreset,
+  deleteLocalSpeakerPreset,
+  fetchCloudSpeakerPresets,
+  loadCachedCloudSpeakerPresets,
+  loadLocalSpeakerPresets,
+  publishSpeakerPresetToCloud,
+  PublishSpeakerPresetInput,
+  saveLocalSpeakerPresets,
+  upsertLocalSpeakerPreset,
+} from './services/speakerPresetsSync';
 import { renderTeachingScreenshotPng } from './utils/exportScreenshot';
 import { useOfflinePwa } from './hooks/useOfflinePwa';
 import { OfflineControls } from './components/OfflineControls';
-import { Camera, PanelRight, PinOff } from 'lucide-react';
+import { Camera, MousePointer2, PanelRight, PinOff } from 'lucide-react';
+
+type ConsoleCursorMode = 'teaching' | 'system';
 
 const ACTIVE_MODEL_KEY = 'lightwalker_active_model_v1';
 const CUSTOM_PRESETS_KEY = 'lightwalker_custom_presets_v1';
@@ -73,6 +88,17 @@ const SKYPULSE_DIODE_MIGRATION_V1_KEY = 'lightwalker_skypulse_diode_migration_v1
 const SKYPULSE_BUILTIN_SYNC_V2_KEY = 'lightwalker_skypulse_builtin_sync_v2';
 const LIGHTWALKER_NE_DEFAULT_SYNC_V1_KEY = 'lightwalker_ne_lwfullr_default_v1';
 const SYSTEM_SETTINGS_KEY = 'lightwalker_system_settings_v1';
+const CURSOR_MODE_KEY = 'lightwalker_cursor_mode_v1';
+
+function loadSavedCursorMode(): ConsoleCursorMode {
+  try {
+    return localStorage.getItem(CURSOR_MODE_KEY) === 'system'
+      ? 'system'
+      : 'teaching';
+  } catch {
+    return 'teaching';
+  }
+}
 
 function createDefaultSystemSettings(): SystemSettings {
   const now = new Date();
@@ -358,26 +384,73 @@ export default function App() {
   const [pulseCount, setPulseCount] = useState<number>(0);
   const [isFiring, setIsFiring] = useState<boolean>(false);
 
-  const [rightTab, setRightTab] = useState<'studio' | 'drive' | 'admin'>('studio');
+  const [rightTab, setRightTab] = useState<'speakers' | 'studio' | 'drive' | 'admin'>('studio');
   const [adminSubTab, setAdminSubTab] = useState<'procedures' | 'handpieces' | 'assets'>('procedures');
   const [guiAssets, setGuiAssets] = useState<GuiAssetOverrides>(() => loadGuiAssets());
   const [systemPhotos, setSystemPhotos] = useState<Partial<Record<LaserModelId, string>>>(() =>
     loadCachedSystemPhotos()
   );
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [cloudSpeakerPresets, setCloudSpeakerPresets] = useState<SpeakerPreset[]>(() =>
+    loadCachedCloudSpeakerPresets()
+  );
+  const [localSpeakerPresets, setLocalSpeakerPresets] = useState<SpeakerPreset[]>(() =>
+    loadLocalSpeakerPresets()
+  );
+  const [cloudPresetsFromCache, setCloudPresetsFromCache] = useState<boolean>(true);
+  const [isRefreshingCloudPresets, setIsRefreshingCloudPresets] = useState<boolean>(false);
+  const [speakerPresetsCloudError, setSpeakerPresetsCloudError] = useState<string | null>(null);
+  const [activeLoadedSpeakerPreset, setActiveLoadedSpeakerPreset] =
+    useState<SpeakerPreset | null>(null);
+  const [classicExternalLoadRequest, setClassicExternalLoadRequest] = useState<{
+    nonce: number;
+    protocol: LaserProtocol;
+  } | null>(null);
   const [pinnedReference, setPinnedReference] = useState<DriveImageFile | null>(null);
   const [showCompareBanner, setShowCompareBanner] = useState<boolean>(true);
   const [slides, setSlides] = useState<TeachingSlide[]>([]);
   const [classicSnapshot, setClassicSnapshot] =
     useState<ClassicLiveSnapshot | null>(null);
   const [quickCapturing, setQuickCapturing] = useState<boolean>(false);
+  const [cursorMode, setCursorMode] =
+    useState<ConsoleCursorMode>(loadSavedCursorMode);
   const [systemSettings, setSystemSettings] = useState<SystemSettings>(loadSystemSettings);
   const pwa = useOfflinePwa((syncedPhotos) => {
     setSystemPhotos(syncedPhotos);
   });
 
   useEffect(() => {
-    const unsubscribe = subscribeFirebaseUser(setFirebaseUser);
+    try {
+      localStorage.setItem(CURSOR_MODE_KEY, cursorMode);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [cursorMode]);
+
+  const refreshCloudSpeakerPresets = async () => {
+    setIsRefreshingCloudPresets(true);
+    setSpeakerPresetsCloudError(null);
+    try {
+      const res = await fetchCloudSpeakerPresets();
+      setCloudSpeakerPresets(res.presets);
+      setCloudPresetsFromCache(res.fromCache);
+    } catch (err) {
+      setCloudPresetsFromCache(true);
+      setSpeakerPresetsCloudError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to reach Firebase cloud presets; showing offline cache.'
+      );
+    } finally {
+      setIsRefreshingCloudPresets(false);
+    }
+  };
+
+  useEffect(() => {
+    const unsubscribe = subscribeFirebaseUser((user) => {
+      setFirebaseUser(user);
+      void refreshCloudSpeakerPresets();
+    });
     fetchGlobalSystemPhotos()
       .then((remote) => {
         setSystemPhotos(remote);
@@ -385,6 +458,7 @@ export default function App() {
       .catch(() => {
         // Keep warm cache or bundled defaults on transient fetch errors
       });
+    void refreshCloudSpeakerPresets();
     return unsubscribe;
   }, []);
 
@@ -553,6 +627,7 @@ export default function App() {
   };
 
   const handleSelectProtocol = (protocol: LaserProtocol) => {
+    setActiveLoadedSpeakerPreset(null);
     setActiveProtocol(protocol);
     setActiveStepNumber(1);
     const initialSettings = protocol.steps?.[0]?.settings ?? protocol.settings;
@@ -818,6 +893,8 @@ export default function App() {
   const handleSelectLaserModel = (nextModelId: LaserModelId) => {
     stopFootswitch();
     setSystemState('STANDBY');
+    setActiveLoadedSpeakerPreset(null);
+    setClassicExternalLoadRequest(null);
 
     const nextHandpieces = loadModelHandpieces(nextModelId);
     const nextProtocols = loadModelProtocols(nextModelId, nextHandpieces);
@@ -843,6 +920,157 @@ export default function App() {
     setSettings({ ...nextSettings });
     setConsoleSessionKey((prev) => prev + 1);
     setShowSystemPicker(false);
+  };
+
+  const handleLoadSpeakerPreset = (preset: SpeakerPreset) => {
+    const targetModelId = preset.modelId;
+    const targetProfile = LASER_MODEL_PROFILES[targetModelId];
+    const targetHandpieces =
+      targetModelId === activeModelId
+        ? handpieces
+        : loadModelHandpieces(targetModelId);
+    const targetProtocols =
+      targetModelId === activeModelId
+        ? protocols
+        : loadModelProtocols(targetModelId, targetHandpieces);
+
+    const clampedStep1 = clampSettingsToModel(
+      preset.settings,
+      targetProfile,
+      targetHandpieces
+    );
+    const clampedStep2 = preset.secondStepSettings
+      ? clampSettingsToModel(
+          preset.secondStepSettings,
+          targetProfile,
+          targetHandpieces
+        )
+      : undefined;
+
+    const mappedCategory = (
+      targetProfile.categories.includes(preset.category as LaserProtocol['category'])
+        ? preset.category
+        : 'CUSTOM'
+    ) as LaserProtocol['category'];
+
+    const loadedProtocol: LaserProtocol = {
+      id: `speaker-${preset.id}`,
+      name: preset.title,
+      category: mappedCategory,
+      classicTopCategory: preset.category,
+      indication:
+        preset.indication ||
+        `${preset.moduleLabel} · ${preset.speakerName}`,
+      clinicalNote:
+        preset.clinicalNotes ||
+        `LA&HA ${preset.moduleLabel} · ${preset.speakerName}`,
+      settings: clampedStep1,
+      steps: clampedStep2
+        ? [
+            { stepNumber: 1, label: 'Step 1 (Speaker)', settings: clampedStep1 },
+            {
+              stepNumber: 2,
+              label: preset.secondStepLabel || 'Step 2 (Speaker)',
+              settings: clampedStep2,
+            },
+          ]
+        : undefined,
+      isCustom: true,
+    };
+
+    if (targetModelId !== activeModelId) {
+      stopFootswitch();
+      setSystemState('STANDBY');
+      try {
+        localStorage.setItem(ACTIVE_MODEL_KEY, targetModelId);
+      } catch {
+        // Ignore storage quota errors
+      }
+      setLastSavedModelId(targetModelId);
+      setActiveModelId(targetModelId);
+      setClassicSnapshot(null);
+      setHandpieces(targetHandpieces);
+      setProtocols(targetProtocols);
+      setConsoleSessionKey((prev) => prev + 1);
+      setShowSystemPicker(false);
+    }
+
+    setActiveLoadedSpeakerPreset(preset);
+
+    if (targetProfile.guiPlatform === 'windows-classic') {
+      setClassicExternalLoadRequest({
+        nonce: Date.now(),
+        protocol: loadedProtocol,
+      });
+    } else {
+      setActiveProtocol(loadedProtocol);
+      setActiveStepNumber(1);
+      timerFloatRef.current = clampedStep1.timerSec ?? 60;
+      pulseAccumulatorRef.current = 0;
+      setSettings({ ...clampedStep1 });
+      setSystemState('STANDBY');
+    }
+  };
+
+  const handleResetToSpeakerBaseline = (baseline: LaserProtocol) => {
+    setActiveLoadedSpeakerPreset(null);
+    if (activeModelProfile.guiPlatform === 'windows-classic') {
+      setClassicExternalLoadRequest({
+        nonce: Date.now(),
+        protocol: baseline,
+      });
+    } else {
+      handleSelectProtocol(baseline);
+    }
+  };
+
+  const handleSaveLocalSpeakerPreset = (
+    preset: Omit<SpeakerPreset, 'sourceScope'>
+  ) => {
+    const next = upsertLocalSpeakerPreset(preset);
+    setLocalSpeakerPresets(next);
+  };
+
+  const handleDeleteLocalSpeakerPreset = (id: string) => {
+    const next = deleteLocalSpeakerPreset(id);
+    setLocalSpeakerPresets(next);
+    if (activeLoadedSpeakerPreset?.id === id) {
+      setActiveLoadedSpeakerPreset(null);
+    }
+  };
+
+  const handleImportLocalSpeakerPresets = (imported: SpeakerPreset[]) => {
+    const byId = new Map<string, SpeakerPreset>();
+    for (const item of localSpeakerPresets) {
+      byId.set(item.id, item);
+    }
+    for (const item of imported) {
+      byId.set(item.id, { ...item, sourceScope: 'local', isPublished: false });
+    }
+    const merged = Array.from(byId.values());
+    saveLocalSpeakerPresets(merged);
+    setLocalSpeakerPresets(merged);
+  };
+
+  const handlePublishCloudSpeakerPreset = async (
+    input: PublishSpeakerPresetInput
+  ) => {
+    const saved = await publishSpeakerPresetToCloud(input);
+    setCloudSpeakerPresets((prev) => {
+      const idx = prev.findIndex((p) => p.id === saved.id);
+      return idx >= 0
+        ? prev.map((p, i) => (i === idx ? saved : p))
+        : [saved, ...prev];
+    });
+    setCloudPresetsFromCache(false);
+  };
+
+  const handleDeleteCloudSpeakerPreset = async (id: string) => {
+    await deleteCloudSpeakerPreset(id);
+    setCloudSpeakerPresets((prev) => prev.filter((p) => p.id !== id));
+    if (activeLoadedSpeakerPreset?.id === id) {
+      setActiveLoadedSpeakerPreset(null);
+    }
   };
 
   const handleRequestSystemPicker = (reason: 'power-on' | 'switch' = 'power-on') => {
@@ -1118,10 +1346,13 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+    <div
+      data-cursor-mode={cursorMode}
+      className="min-h-screen flex flex-col bg-slate-50 text-slate-900"
+    >
       {/* Strict 3-Zone Top Bar Contract */}
       <header className="bg-white border-b border-slate-200 px-6 py-3.5">
-        <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-8">
+        <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-4">
           <a
             href="#console"
             onClick={(e) => {
@@ -1133,7 +1364,7 @@ export default function App() {
             LightWalker Studio
           </a>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
+          <nav className="hidden md:flex items-center gap-5 text-sm font-medium text-slate-600">
             <button
               type="button"
               onClick={() =>
@@ -1142,6 +1373,16 @@ export default function App() {
               className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
             >
               Console
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRightTab('speakers');
+                companionSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
+              }}
+              className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
+            >
+              LA&amp;HA Speakers
             </button>
             <button
               type="button"
@@ -1207,6 +1448,38 @@ export default function App() {
               ))}
               <option value="__open_picker__">Open System Launcher...</option>
             </select>
+
+            <button
+              type="button"
+              onClick={() =>
+                setCursorMode((prev) =>
+                  prev === 'teaching' ? 'system' : 'teaching'
+                )
+              }
+              aria-pressed={cursorMode === 'teaching'}
+              title={
+                cursorMode === 'teaching'
+                  ? 'Using zero-lag green teaching pointer over screen (click for standard OS cursor)'
+                  : 'Using standard OS cursor over screen (click for green teaching pointer)'
+              }
+              className={`inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-semibold border rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                cursorMode === 'teaching'
+                  ? 'bg-emerald-50 text-emerald-900 border-emerald-200 hover:bg-emerald-100'
+                  : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
+              }`}
+            >
+              {cursorMode === 'teaching' ? (
+                <span
+                  aria-hidden="true"
+                  className="w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-emerald-200 shrink-0"
+                />
+              ) : (
+                <MousePointer2 className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+              )}
+              <span className="hidden sm:inline">
+                {cursorMode === 'teaching' ? 'Green Cursor' : 'OS Cursor'}
+              </span>
+            </button>
 
             <OfflineControls
               pwa={pwa}
@@ -1276,6 +1549,7 @@ export default function App() {
                 protocols={protocols}
                 handpieces={handpieces}
                 pinnedDriveFile={pinnedReference}
+                externalLoadRequest={classicExternalLoadRequest}
                 onImportProtocols={handleImportModelProtocols}
                 onRequestSystemPicker={() => handleRequestSystemPicker('power-on')}
                 onSnapshotChange={setClassicSnapshot}
@@ -1312,16 +1586,27 @@ export default function App() {
             )}
           </div>
 
-          {/* Right Companion Panel: Teaching Studio, Drive Library, and GUI Assets */}
+          {/* Right Companion Panel: LA&HA Speakers, Teaching Studio, Drive Library, and Admin */}
           <aside
             ref={companionSectionRef}
             className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-4 flex flex-col gap-4"
           >
-            <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg">
+            <div className="grid grid-cols-4 gap-1 p-1 bg-slate-100 rounded-lg">
+              <button
+                type="button"
+                onClick={() => setRightTab('speakers')}
+                className={`px-1.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  rightTab === 'speakers'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Speakers
+              </button>
               <button
                 type="button"
                 onClick={() => setRightTab('studio')}
-                className={`px-2 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                className={`px-1.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                   rightTab === 'studio'
                     ? 'bg-white text-slate-900 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
@@ -1332,18 +1617,18 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setRightTab('drive')}
-                className={`px-2 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                className={`px-1.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                   rightTab === 'drive'
                     ? 'bg-white text-slate-900 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Drive Files
+                Drive
               </button>
               <button
                 type="button"
                 onClick={() => setRightTab('admin')}
-                className={`px-2 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                className={`px-1.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                   rightTab === 'admin'
                     ? 'bg-white text-slate-900 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
@@ -1353,7 +1638,33 @@ export default function App() {
               </button>
             </div>
 
-            {rightTab === 'studio' ? (
+            {rightTab === 'speakers' ? (
+              <LahaSpeakerPresetsPanel
+                activeModelProfile={activeModelProfile}
+                activeProtocol={activeProtocol}
+                activeStepNumber={activeStepNumber}
+                allProtocols={allProtocols}
+                handpieces={handpieces}
+                currentSettings={settings}
+                classicSnapshot={classicSnapshot}
+                cloudPresets={cloudSpeakerPresets}
+                localPresets={localSpeakerPresets}
+                cloudFromCache={cloudPresetsFromCache}
+                isRefreshingCloud={isRefreshingCloudPresets}
+                cloudError={speakerPresetsCloudError}
+                firebaseUser={firebaseUser}
+                activeLoadedPreset={activeLoadedSpeakerPreset}
+                onRefreshCloud={refreshCloudSpeakerPresets}
+                onSignInAdmin={handleSignInAdmin}
+                onLoadPreset={handleLoadSpeakerPreset}
+                onResetToBaseline={handleResetToSpeakerBaseline}
+                onSaveLocalPreset={handleSaveLocalSpeakerPreset}
+                onDeleteLocalPreset={handleDeleteLocalSpeakerPreset}
+                onImportLocalPresets={handleImportLocalSpeakerPresets}
+                onPublishCloudPreset={handlePublishCloudSpeakerPreset}
+                onDeleteCloudPreset={handleDeleteCloudSpeakerPreset}
+              />
+            ) : rightTab === 'studio' ? (
               <TeachingStudioPanel
                 activeModelProfile={activeModelProfile}
                 settings={settings}

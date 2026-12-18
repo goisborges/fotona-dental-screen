@@ -259,3 +259,37 @@ export interface LaserModelProfile {
   categories: ProtocolCategory[];
 }
 
+export type LahaModuleId =
+  | 'module-1'
+  | 'module-2'
+  | 'module-3'
+  | 'module-4'
+  | 'module-5'
+  | 'module-6'
+  | 'special';
+
+export type SpeakerPresetScope = 'cloud' | 'local';
+
+export interface SpeakerPreset {
+  id: string;
+  modelId: LaserModelId;
+  moduleId: LahaModuleId;
+  moduleLabel: string;
+  category: string;
+  title: string;
+  speakerName: string;
+  speakerCredentials?: string;
+  indication: string;
+  clinicalNotes: string;
+  baseProtocolId: string;
+  baseProtocolName: string;
+  isPublished: boolean;
+  settings: LaserSettings;
+  secondStepLabel?: string;
+  secondStepSettings?: LaserSettings;
+  sourceScope: SpeakerPresetScope;
+  createdAt?: string;
+  updatedAt?: string;
+  createdByUid?: string;
+  updatedByUid?: string;
+}

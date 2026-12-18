@@ -54,6 +54,171 @@ service cloud.firestore {
         data.updatedByUid == request.auth.uid;
     }
 
+    function isValidPresetSettings(s) {
+      return s is map &&
+        s.keys().hasAll([
+          'wavelength',
+          'pulseMode',
+          'energyMj',
+          'powerW',
+          'frequencyHz',
+          'waterLevel',
+          'airLevel',
+          'aimingBeam',
+          'handpieceId'
+        ]) &&
+        s.keys().hasOnly([
+          'wavelength',
+          'pulseMode',
+          'energyMj',
+          'powerW',
+          'frequencyHz',
+          'waterLevel',
+          'airLevel',
+          'waterEnabled',
+          'airEnabled',
+          'sprayEnabled',
+          'aimingBeam',
+          'handpieceId',
+          'spotDiameterMm',
+          'tipDiameterUm',
+          'timerSec',
+          'timerEnabled',
+          'centerDialMetric',
+          'fluenceJcm2',
+          'irradianceWcm2',
+          'dualPulse',
+          'sweepsMode',
+          'smoothPulses',
+          'classicMaxPulseTag'
+        ]) &&
+        s.wavelength is string &&
+        s.wavelength in ['Er:YAG', 'Nd:YAG'] &&
+        s.pulseMode is string &&
+        s.pulseMode.size() >= 1 &&
+        s.pulseMode.size() <= 24 &&
+        s.energyMj is number &&
+        s.energyMj >= 0 &&
+        s.energyMj <= 5000 &&
+        s.powerW is number &&
+        s.powerW >= 0 &&
+        s.powerW <= 100 &&
+        s.frequencyHz is number &&
+        s.frequencyHz >= 0 &&
+        s.frequencyHz <= 500 &&
+        s.waterLevel is number &&
+        s.waterLevel >= 0 &&
+        s.waterLevel <= 10 &&
+        s.airLevel is number &&
+        s.airLevel >= 0 &&
+        s.airLevel <= 10 &&
+        s.aimingBeam is number &&
+        s.aimingBeam >= 0 &&
+        s.aimingBeam <= 100 &&
+        s.handpieceId is string &&
+        s.handpieceId.size() >= 1 &&
+        s.handpieceId.size() <= 64 &&
+        (!('waterEnabled' in s) || s.waterEnabled is bool) &&
+        (!('airEnabled' in s) || s.airEnabled is bool) &&
+        (!('sprayEnabled' in s) || s.sprayEnabled is bool) &&
+        (!('spotDiameterMm' in s) || (s.spotDiameterMm is number && s.spotDiameterMm >= 0 && s.spotDiameterMm <= 100)) &&
+        (!('tipDiameterUm' in s) || (s.tipDiameterUm is number && s.tipDiameterUm >= 0 && s.tipDiameterUm <= 5000)) &&
+        (!('timerSec' in s) || (s.timerSec is number && s.timerSec >= 0 && s.timerSec <= 3600)) &&
+        (!('timerEnabled' in s) || s.timerEnabled is bool) &&
+        (!('centerDialMetric' in s) || (s.centerDialMetric is string && s.centerDialMetric in ['mJ', 'mW', 'W', 'J/cm2', 'W/cm2'])) &&
+        (!('fluenceJcm2' in s) || (s.fluenceJcm2 is number && s.fluenceJcm2 >= 0 && s.fluenceJcm2 <= 5000)) &&
+        (!('irradianceWcm2' in s) || (s.irradianceWcm2 is number && s.irradianceWcm2 >= 0 && s.irradianceWcm2 <= 10000)) &&
+        (!('dualPulse' in s) || s.dualPulse is bool) &&
+        (!('sweepsMode' in s) || (s.sweepsMode is string && s.sweepsMode in ['Auto-SWEEPS', 'X-SWEEPS'])) &&
+        (!('smoothPulses' in s) || (s.smoothPulses is number && s.smoothPulses >= 0 && s.smoothPulses <= 100)) &&
+        (!('classicMaxPulseTag' in s) || s.classicMaxPulseTag is bool);
+    }
+
+    function isValidSpeakerPreset(data, presetId) {
+      return data.keys().hasAll([
+          'id',
+          'modelId',
+          'moduleId',
+          'moduleLabel',
+          'category',
+          'title',
+          'speakerName',
+          'indication',
+          'clinicalNotes',
+          'baseProtocolId',
+          'baseProtocolName',
+          'isPublished',
+          'settings',
+          'createdAt',
+          'updatedAt',
+          'createdByUid',
+          'updatedByUid'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'modelId',
+          'moduleId',
+          'moduleLabel',
+          'category',
+          'title',
+          'speakerName',
+          'speakerCredentials',
+          'indication',
+          'clinicalNotes',
+          'baseProtocolId',
+          'baseProtocolName',
+          'isPublished',
+          'settings',
+          'secondStepLabel',
+          'secondStepSettings',
+          'createdAt',
+          'updatedAt',
+          'createdByUid',
+          'updatedByUid'
+        ]) &&
+        data.id is string &&
+        data.id == presetId &&
+        isValidId(data.id) &&
+        data.modelId is string &&
+        data.modelId.size() <= 32 &&
+        isValidModelId(data.modelId) &&
+        data.moduleId is string &&
+        data.moduleId in ['module-1', 'module-2', 'module-3', 'module-4', 'module-5', 'module-6', 'special'] &&
+        data.moduleLabel is string &&
+        data.moduleLabel.size() >= 1 &&
+        data.moduleLabel.size() <= 80 &&
+        data.category is string &&
+        data.category.size() >= 1 &&
+        data.category.size() <= 60 &&
+        data.title is string &&
+        data.title.size() >= 1 &&
+        data.title.size() <= 140 &&
+        data.speakerName is string &&
+        data.speakerName.size() >= 1 &&
+        data.speakerName.size() <= 100 &&
+        (!('speakerCredentials' in data) || (data.speakerCredentials is string && data.speakerCredentials.size() <= 120)) &&
+        data.indication is string &&
+        data.indication.size() <= 300 &&
+        data.clinicalNotes is string &&
+        data.clinicalNotes.size() <= 2000 &&
+        data.baseProtocolId is string &&
+        data.baseProtocolId.size() <= 128 &&
+        data.baseProtocolName is string &&
+        data.baseProtocolName.size() <= 160 &&
+        data.isPublished is bool &&
+        isValidPresetSettings(data.settings) &&
+        (!('secondStepLabel' in data) || (data.secondStepLabel is string && data.secondStepLabel.size() <= 80)) &&
+        (!('secondStepSettings' in data) || isValidPresetSettings(data.secondStepSettings)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.createdByUid is string &&
+        data.createdByUid.size() >= 1 &&
+        data.createdByUid.size() <= 128 &&
+        data.updatedByUid is string &&
+        data.updatedByUid.size() >= 1 &&
+        data.updatedByUid.size() <= 128;
+    }
+
     match /admins/{uid} {
       allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
       allow list: if false;
@@ -76,6 +241,46 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly(['imageDataUrl', 'updatedAt', 'updatedByUid']);
       allow delete: if isAdmin() && isValidId(modelId) && isValidModelId(modelId);
+    }
+
+    match /speakerPresets/{presetId} {
+      allow get: if isValidId(presetId) && (existing().isPublished == true || isAdmin());
+      allow list: if existing().isPublished == true || isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(presetId) &&
+        isValidSpeakerPreset(incoming(), presetId) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(presetId) &&
+        isValidSpeakerPreset(incoming(), presetId) &&
+        incoming().id == existing().id &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'modelId',
+          'moduleId',
+          'moduleLabel',
+          'category',
+          'title',
+          'speakerName',
+          'speakerCredentials',
+          'indication',
+          'clinicalNotes',
+          'baseProtocolId',
+          'baseProtocolName',
+          'isPublished',
+          'settings',
+          'secondStepLabel',
+          'secondStepSettings',
+          'updatedAt',
+          'updatedByUid'
+        ]);
+      allow delete: if isAdmin() && isValidId(presetId);
     }
   }
 }

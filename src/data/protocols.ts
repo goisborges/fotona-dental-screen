@@ -4977,11 +4977,6 @@ export function areSettingsModified(
     return true;
   }
 
-  const curTimerOn = current.timerEnabled !== false;
-  const defTimerOn = defaults.timerEnabled !== false;
-  if (curTimerOn !== defTimerOn) return true;
-  if ((current.timerSec ?? 60) !== (defaults.timerSec ?? 60)) return true;
-
   const curAirOn = current.airEnabled ?? current.sprayEnabled !== false;
   const defAirOn = defaults.airEnabled ?? defaults.sprayEnabled !== false;
   if (curAirOn !== defAirOn) return true;

@@ -59,6 +59,242 @@
       "required": [
         "role"
       ]
+    },
+    "SpeakerPresetSettings": {
+      "title": "SpeakerPresetSettings",
+      "description": "Normalized clinical laser parameters captured for a LA&HA speaker preset.",
+      "type": "object",
+      "properties": {
+        "wavelength": {
+          "type": "string",
+          "enum": [
+            "Er:YAG",
+            "Nd:YAG"
+          ],
+          "maxLength": 16
+        },
+        "pulseMode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "energyMj": {
+          "type": "number"
+        },
+        "powerW": {
+          "type": "number"
+        },
+        "frequencyHz": {
+          "type": "number"
+        },
+        "waterLevel": {
+          "type": "number"
+        },
+        "airLevel": {
+          "type": "number"
+        },
+        "waterEnabled": {
+          "type": "boolean"
+        },
+        "airEnabled": {
+          "type": "boolean"
+        },
+        "sprayEnabled": {
+          "type": "boolean"
+        },
+        "aimingBeam": {
+          "type": "number"
+        },
+        "handpieceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "spotDiameterMm": {
+          "type": "number"
+        },
+        "tipDiameterUm": {
+          "type": "number"
+        },
+        "timerSec": {
+          "type": "number"
+        },
+        "timerEnabled": {
+          "type": "boolean"
+        },
+        "centerDialMetric": {
+          "type": "string",
+          "enum": [
+            "mJ",
+            "mW",
+            "W",
+            "J/cm2",
+            "W/cm2"
+          ],
+          "maxLength": 16
+        },
+        "fluenceJcm2": {
+          "type": "number"
+        },
+        "irradianceWcm2": {
+          "type": "number"
+        },
+        "dualPulse": {
+          "type": "boolean"
+        },
+        "sweepsMode": {
+          "type": "string",
+          "enum": [
+            "Auto-SWEEPS",
+            "X-SWEEPS"
+          ],
+          "maxLength": 24
+        },
+        "smoothPulses": {
+          "type": "number"
+        },
+        "classicMaxPulseTag": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "wavelength",
+        "pulseMode",
+        "energyMj",
+        "powerW",
+        "frequencyHz",
+        "waterLevel",
+        "airLevel",
+        "aimingBeam",
+        "handpieceId"
+      ]
+    },
+    "SpeakerPreset": {
+      "title": "SpeakerPreset",
+      "description": "LA&HA Master's Program lecturer preset scoped to a specific Fotona laser system.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "modelId": {
+          "type": "string",
+          "enum": [
+            "skypulse",
+            "lightwalker-ii",
+            "lightwalker-max",
+            "lightwalker-ne"
+          ],
+          "maxLength": 32,
+          "pattern": "^(skypulse|lightwalker-ii|lightwalker-max|lightwalker-ne)$"
+        },
+        "moduleId": {
+          "type": "string",
+          "enum": [
+            "module-1",
+            "module-2",
+            "module-3",
+            "module-4",
+            "module-5",
+            "module-6",
+            "special"
+          ],
+          "maxLength": 24
+        },
+        "moduleLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "speakerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "speakerCredentials": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "indication": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "clinicalNotes": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "baseProtocolId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "baseProtocolName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "isPublished": {
+          "type": "boolean"
+        },
+        "settings": {
+          "$ref": "#/entities/SpeakerPresetSettings"
+        },
+        "secondStepLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "secondStepSettings": {
+          "$ref": "#/entities/SpeakerPresetSettings"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "id",
+        "modelId",
+        "moduleId",
+        "moduleLabel",
+        "category",
+        "title",
+        "speakerName",
+        "indication",
+        "clinicalNotes",
+        "baseProtocolId",
+        "baseProtocolName",
+        "isPublished",
+        "settings",
+        "createdAt",
+        "updatedAt",
+        "createdByUid",
+        "updatedByUid"
+      ]
     }
   },
   "firestore": {
@@ -73,6 +309,12 @@
         "$ref": "#/entities/AdminUser"
       },
       "description": "Admin role allowlist."
+    },
+    "/speakerPresets/{presetId}": {
+      "schema": {
+        "$ref": "#/entities/SpeakerPreset"
+      },
+      "description": "Model-specific LA&HA Master's Program speaker presets readable by students and published by verified faculty admins."
     }
   }
 }
