@@ -9,6 +9,8 @@ export type ErYagPulseMode =
   | 'LP'
   | 'VLP'
   | 'SMOOTH'
+  | 'SSMOOTH'
+  | 'ESTART'
   | 'SWEEPS'
   | 'R-SWEEPS';
 
@@ -18,7 +20,10 @@ export type NdYagPulseMode =
   | 'LP'
   | 'VLP'
   | 'FRAC3'
+  | 'VERSA'
   | 'PIANO'
+  | 'PLLT'
+  | 'QCW'
   | '15ms'
   | '25ms';
 
@@ -221,6 +226,16 @@ export interface SystemSettings {
   erbiumDisplayMode: ErbiumDisplayMode;
   standbyTimeout: string; // e.g. '2:00' or '---'
   sleepTimeout: string; // e.g. '---' or '15:00'
+  // LightWalker Max manual settings (118660 OM LW Max CE ENG 1)
+  sessionTitle?: string;
+  userName?: string;
+  editMode?: boolean;
+  autoSelect?: boolean;
+  liveTreatmentInfo?: boolean;
+  emissionSound?: string; // e.g. 'Sound 1'
+  sprayWaterTempC?: number; // °C
+  sprayFlowOffsetPct?: number; // %
+  lowPowerMode?: boolean;
 }
 
 export type GuiPlatformId = 'android' | 'windows-classic';

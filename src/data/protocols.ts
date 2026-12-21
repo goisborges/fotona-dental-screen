@@ -371,6 +371,61 @@ export const PULSE_MODES: Record<PulseMode, PulseModeMeta> = {
     photoacousticRatio: 0,
     summary: '25 ms extended Nd:YAG vascular & dermal pulse for cherry angiomas, venous lakes, acne & skin rejuvenation.',
   },
+  SSMOOTH: {
+    mode: 'SSMOOTH',
+    wavelengths: ['Er:YAG'],
+    durationLabel: 'SuperSMOOTH MSP',
+    durationUs: 100,
+    ablationRatio: 0,
+    coagulationRatio: 45,
+    thermalZoneUm: 280,
+    photoacousticRatio: 0,
+    summary: 'Dual-stage non-ablative SuperSMOOTH™ Er:YAG pulse train delivering controlled dermal heating with secondary energy.',
+  },
+  ESTART: {
+    mode: 'ESTART',
+    wavelengths: ['Er:YAG'],
+    durationLabel: 'HAIRestart 15',
+    durationUs: 250000,
+    ablationRatio: 0,
+    coagulationRatio: 35,
+    thermalZoneUm: 220,
+    photoacousticRatio: 0,
+    summary: 'Non-ablative HAIRestart® Er:YAG pulse mode engineered for gentle thermal stimulation of scalp hair follicles.',
+  },
+  VERSA: {
+    mode: 'VERSA',
+    wavelengths: ['Nd:YAG'],
+    durationLabel: '7 / 15 / 25 ms',
+    durationUs: 15000,
+    ablationRatio: 0,
+    coagulationRatio: 84,
+    thermalZoneUm: 380,
+    photoacousticRatio: 0,
+    summary: 'Variable long-pulsed Nd:YAG mode (7, 15, or 25 ms) for selective hair removal, vascular lesions, acne & podiatry.',
+  },
+  PLLT: {
+    mode: 'PLLT',
+    wavelengths: ['Nd:YAG'],
+    durationLabel: '0.1 ms train',
+    durationUs: 100,
+    ablationRatio: 0,
+    coagulationRatio: 25,
+    thermalZoneUm: 120,
+    photoacousticRatio: 0,
+    summary: 'Pulsed Low-Level Therapy (ComfortLase™) Nd:YAG mode using MarcCo flat-top handpieces for PBM and pain relief.',
+  },
+  QCW: {
+    mode: 'QCW',
+    wavelengths: ['Nd:YAG'],
+    durationLabel: '0.6 ms QCW',
+    durationUs: 600,
+    ablationRatio: 35,
+    coagulationRatio: 85,
+    thermalZoneUm: 180,
+    photoacousticRatio: 10,
+    summary: 'Quasi-Continuous Wave Nd:YAG surgical mode for R27_C incision, excision, hemostasis & fibroma removal.',
+  },
 };
 
 export const ER_YAG_MODES: PulseMode[] = [
@@ -4660,13 +4715,13 @@ export function resolveHandpieceMetric(
     return handpiece.defaultMetric;
   }
   const code = `${handpiece?.id ?? ''} ${handpiece?.shortCode ?? ''} ${handpiece?.name ?? ''}`.toUpperCase();
-  if (/\bPS0[34]\b|\bR15\b|\bR16\b|\bR30/.test(code)) {
+  if (/\bPS0[34]X?\b|\bFS01\b|\bR15\b|\bR16\b|\bR30|\bR33/.test(code)) {
     return 'J/cm2';
   }
   if (code.includes('MARCCO') || /\bR24\b/.test(code)) {
     return 'W/cm2';
   }
-  if (/\bR21\b/.test(code)) {
+  if (/\bR21\b|\bR27/.test(code)) {
     return 'W';
   }
   return currentMetric === 'mW' ? 'mW' : 'mJ';
@@ -4692,21 +4747,47 @@ export function syncSettingsPowerAndEnergy(
   const metric = settings.centerDialMetric ?? 'mJ';
   const spotMm = getEffectiveSpotMm(settings, handpiece);
   const areaCm2 = computeSpotAreaCm2(spotMm);
-  const freq = Math.max(0.5, settings.frequencyHz);
+  const isCwLike =
+    settings.frequencyHz === 0 &&
+    (settings.pulseMode === 'PIANO' || settings.pulseMode === 'SSMOOTH');
+  const freq = isCwLike ? 0 : Math.max(0.5, settings.frequencyHz);
   const pulses = settings.dualPulse ? 2 : 1;
 
   if (metric === 'J/cm2') {
-    const isR30 = handpiece?.id?.startsWith('R30') || settings.handpieceId.startsWith('R30');
+    const hpId = handpiece?.id ?? settings.handpieceId;
+    const isR30 =
+      hpId.startsWith('R30') ||
+      settings.handpieceId.startsWith('R30') ||
+      hpId === 'R33' ||
+      hpId === 'R33-T' ||
+      settings.handpieceId === 'R33' ||
+      settings.handpieceId === 'R33-T';
+    const isFS01 = hpId === 'FS01' || settings.handpieceId === 'FS01';
+    const isPS03X = hpId.startsWith('PS03X') || settings.handpieceId.startsWith('PS03X');
     const fluence =
       settings.fluenceJcm2 ??
       Number(Math.max(0.1, computeFluenceJcm2(settings.energyMj, spotMm)).toFixed(1));
     const energyMj = Number((fluence * areaCm2 * 1000).toFixed(1));
-    const powerW = Number((fluence * areaCm2 * freq * pulses).toFixed(3));
-    const defaultMax = isR30 ? (fluence > 50 ? 200 : 60) : fluence > 8 ? 12.0 : 10.0;
+    const powerW = isCwLike
+      ? 0
+      : Number((fluence * areaCm2 * freq * pulses).toFixed(3));
+    const defaultMax = isR30
+      ? fluence > 200
+        ? 300
+        : fluence > 50
+        ? 200
+        : 60
+      : isFS01
+      ? 60
+      : isPS03X
+      ? Math.max(15, Math.ceil(fluence))
+      : fluence > 8
+      ? 12.0
+      : 10.0;
     return {
       ...settings,
       fluenceJcm2: fluence,
-      minFluenceJcm2: settings.minFluenceJcm2 ?? (isR30 ? 5.0 : 0.5),
+      minFluenceJcm2: settings.minFluenceJcm2 ?? (isR30 ? 5.0 : isFS01 ? 5.0 : 0.2),
       maxFluenceJcm2: settings.maxFluenceJcm2 ?? defaultMax,
       scaleMaxFluenceJcm2: settings.scaleMaxFluenceJcm2 ?? defaultMax,
       energyMj,

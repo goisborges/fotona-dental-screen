@@ -154,15 +154,17 @@ export const SystemPickerModal: React.FC<SystemPickerModalProps> = ({
                       <div
                         key={profile.id}
                         className={`flex flex-col justify-between rounded-xl border p-4 transition-colors ${
+                          isClassic ? 'md:col-span-3 md:flex-row md:items-center md:gap-6' : ''
+                        } ${
                           isCurrent
                             ? 'border-[#2B5B84] bg-sky-50/40'
                             : isClassic
-                            ? 'border-blue-200 bg-slate-50/80 hover:border-blue-300 hover:bg-white md:col-span-3 md:flex-row md:items-center md:gap-6'
+                            ? 'border-blue-200 bg-slate-50/80 hover:border-blue-300 hover:bg-white'
                             : 'border-slate-200 bg-slate-50/60 hover:border-slate-300 hover:bg-white'
                         }`}
                       >
                         <div
-                          className={`flex flex-col flex-1 ${
+                          className={`flex flex-col flex-1 min-w-0 ${
                             isClassic ? 'md:flex-row md:items-center md:gap-5' : ''
                           }`}
                         >
@@ -228,20 +230,32 @@ export const SystemPickerModal: React.FC<SystemPickerModalProps> = ({
                             <dl
                               className={`mt-3.5 pt-3 border-t border-slate-200 text-xs ${
                                 isClassic
-                                  ? 'grid grid-cols-2 sm:grid-cols-4 gap-3'
+                                  ? 'grid grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-2.5'
                                   : 'space-y-2'
                               }`}
                             >
-                              <div className="flex items-center justify-between gap-2">
-                                <dt className="text-slate-500 whitespace-nowrap">
+                              <div
+                                className={
+                                  isClassic
+                                    ? 'flex flex-col gap-0.5 min-w-0'
+                                    : 'flex items-center justify-between gap-2'
+                                }
+                              >
+                                <dt className="text-[11px] text-slate-500">
                                   Wavelengths
                                 </dt>
                                 <dd className="font-mono-tabular font-semibold text-slate-900 whitespace-nowrap">
                                   {supportsNd ? '2940 / 1064 nm' : '2940 nm only'}
                                 </dd>
                               </div>
-                              <div className="flex items-center justify-between gap-2">
-                                <dt className="text-slate-500 whitespace-nowrap">
+                              <div
+                                className={
+                                  isClassic
+                                    ? 'flex flex-col gap-0.5 min-w-0'
+                                    : 'flex items-center justify-between gap-2'
+                                }
+                              >
+                                <dt className="text-[11px] text-slate-500">
                                   Max Power
                                 </dt>
                                 <dd className="font-mono-tabular font-semibold text-slate-900 whitespace-nowrap">
@@ -250,8 +264,14 @@ export const SystemPickerModal: React.FC<SystemPickerModalProps> = ({
                                     : `${profile.maxPowerErW} W Er:YAG`}
                                 </dd>
                               </div>
-                              <div className="flex items-center justify-between gap-2">
-                                <dt className="text-slate-500 whitespace-nowrap">
+                              <div
+                                className={
+                                  isClassic
+                                    ? 'flex flex-col gap-0.5 min-w-0'
+                                    : 'flex items-center justify-between gap-2'
+                                }
+                              >
+                                <dt className="text-[11px] text-slate-500">
                                   Max Freq
                                 </dt>
                                 <dd className="font-mono-tabular font-semibold text-slate-900 whitespace-nowrap">
@@ -260,8 +280,14 @@ export const SystemPickerModal: React.FC<SystemPickerModalProps> = ({
                                     : `${profile.maxFrequencyErHz} Hz`}
                                 </dd>
                               </div>
-                              <div className="flex items-center justify-between gap-2">
-                                <dt className="text-slate-500 whitespace-nowrap">
+                              <div
+                                className={
+                                  isClassic
+                                    ? 'flex flex-col gap-0.5 min-w-0'
+                                    : 'flex items-center justify-between gap-2'
+                                }
+                              >
+                                <dt className="text-[11px] text-slate-500">
                                   Presets
                                 </dt>
                                 <dd className="font-mono-tabular font-semibold text-slate-900 whitespace-nowrap">

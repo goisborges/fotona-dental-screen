@@ -32,6 +32,7 @@ import {
   isValidLaserModelId,
 } from './data/laserModels';
 import { AndroidGuiConsole } from './components/AndroidGuiConsole';
+import { LightWalkerMaxConsole } from './max/LightWalkerMaxConsole';
 import {
   ClassicLiveSnapshot,
   WindowsClassicConsole,
@@ -87,6 +88,7 @@ const CATALOG_MIGRATION_V3_KEY = 'lightwalker_catalog_migration_v3';
 const SKYPULSE_DIODE_MIGRATION_V1_KEY = 'lightwalker_skypulse_diode_migration_v1';
 const SKYPULSE_BUILTIN_SYNC_V2_KEY = 'lightwalker_skypulse_builtin_sync_v2';
 const LIGHTWALKER_NE_DEFAULT_SYNC_V1_KEY = 'lightwalker_ne_lwfullr_default_v1';
+const LIGHTWALKER_MAX_CSV_SYNC_V1_KEY = 'lightwalker_max_csv_sync_v1';
 const SYSTEM_SETTINGS_KEY = 'lightwalker_system_settings_v1';
 const CURSOR_MODE_KEY = 'lightwalker_cursor_mode_v1';
 
@@ -189,6 +191,17 @@ function loadModelHandpieces(modelId: LaserModelId): HandpieceSpec[] {
         localStorage.getItem(SKYPULSE_DIODE_MIGRATION_V1_KEY) === '1';
       if (!migratedDiode) {
         const customHps = parsed.filter((hp) => !defaultMap.has(hp.id));
+        return [...defaults, ...customHps];
+      }
+    }
+
+    if (modelId === 'lightwalker-max') {
+      const migratedMaxCsv =
+        localStorage.getItem(LIGHTWALKER_MAX_CSV_SYNC_V1_KEY) === '1';
+      if (!migratedMaxCsv || !parsed.some((hp) => hp.id === 'R33-T')) {
+        const customHps = parsed.filter(
+          (hp) => !defaultMap.has(hp.id) && hp.id !== 'R33'
+        );
         return [...defaults, ...customHps];
       }
     }
@@ -406,6 +419,8 @@ export default function App() {
     nonce: number;
     protocol: LaserProtocol;
   } | null>(null);
+  const [maxJumpToTreatmentNonce, setMaxJumpToTreatmentNonce] =
+    useState<number>(0);
   const [pinnedReference, setPinnedReference] = useState<DriveImageFile | null>(null);
   const [showCompareBanner, setShowCompareBanner] = useState<boolean>(true);
   const [slides, setSlides] = useState<TeachingSlide[]>([]);
@@ -539,6 +554,8 @@ export default function App() {
         localStorage.setItem(CATALOG_MIGRATION_V3_KEY, '1');
       } else if (activeModelId === 'skypulse') {
         localStorage.setItem(SKYPULSE_DIODE_MIGRATION_V1_KEY, '1');
+      } else if (activeModelId === 'lightwalker-max') {
+        localStorage.setItem(LIGHTWALKER_MAX_CSV_SYNC_V1_KEY, '1');
       }
     } catch {
       // Ignore storage quota errors
@@ -1009,6 +1026,9 @@ export default function App() {
       pulseAccumulatorRef.current = 0;
       setSettings({ ...clampedStep1 });
       setSystemState('STANDBY');
+      if (targetModelId === 'lightwalker-max') {
+        setMaxJumpToTreatmentNonce((n) => n + 1);
+      }
     }
   };
 
@@ -1021,6 +1041,9 @@ export default function App() {
       });
     } else {
       handleSelectProtocol(baseline);
+      if (activeModelProfile.id === 'lightwalker-max') {
+        setMaxJumpToTreatmentNonce((n) => n + 1);
+      }
     }
   };
 
@@ -1553,6 +1576,36 @@ export default function App() {
                 onImportProtocols={handleImportModelProtocols}
                 onRequestSystemPicker={() => handleRequestSystemPicker('power-on')}
                 onSnapshotChange={setClassicSnapshot}
+              />
+            ) : activeModelProfile.id === 'lightwalker-max' ? (
+              <LightWalkerMaxConsole
+                activeModelProfile={activeModelProfile}
+                consoleSessionKey={consoleSessionKey}
+                externalJumpToTreatmentNonce={maxJumpToTreatmentNonce}
+                settings={settings}
+                activeProtocol={activeProtocol}
+                activeStepNumber={activeStepNumber}
+                allProtocols={allProtocols}
+                handpieces={handpieces}
+                systemState={systemState}
+                cumulativeEnergyJ={cumulativeEnergyJ}
+                pulseCount={pulseCount}
+                isFiring={isFiring}
+                guiAssets={guiAssets}
+                systemSettings={systemSettings}
+                onUpdateSystemSettings={(patch) =>
+                  setSystemSettings((prev) => ({ ...prev, ...patch }))
+                }
+                onUpdateSettings={handleUpdateSettings}
+                onSwitchWavelength={handleSwitchWavelength}
+                onSelectProtocol={handleSelectProtocol}
+                onSwitchStep={handleSwitchStep}
+                onToggleSystemState={handleToggleSystemState}
+                onFootswitchChange={handleFootswitchChange}
+                onResetCounter={handleResetCounter}
+                onSaveCustomPreset={handleSaveCustomPreset}
+                onDeleteCustomPreset={handleDeleteCustomPreset}
+                onRequestSystemPicker={() => handleRequestSystemPicker('power-on')}
               />
             ) : (
               <AndroidGuiConsole

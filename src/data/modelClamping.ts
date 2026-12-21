@@ -36,6 +36,22 @@ export function clampSettingsToModel(
     matchingHandpieces[0] ||
     handpieces[0];
 
+  const isMaxCwLike =
+    profile.id === 'lightwalker-max' &&
+    (settings.pulseMode === 'PIANO' || settings.pulseMode === 'SSMOOTH') &&
+    settings.frequencyHz === 0;
+  const isMaxFluenceMode =
+    profile.id === 'lightwalker-max' &&
+    (settings.centerDialMetric === 'J/cm2' ||
+      currentHp?.id === 'R33-T' ||
+      currentHp?.id === 'R33' ||
+      currentHp?.id === 'R30A' ||
+      currentHp?.id === 'FS01' ||
+      currentHp?.id === 'PS03X' ||
+      currentHp?.id === 'PS03X_LA' ||
+      currentHp?.id === 'xRestartLong');
+  const minFreq = isMaxCwLike ? 0 : isMaxFluenceMode ? 0.5 : 1;
+
   const modelMaxFreq = isEr ? profile.maxFrequencyErHz : profile.maxFrequencyNdHz;
   const maxFrequencyHz = Math.min(
     modelMaxFreq,
@@ -43,11 +59,15 @@ export function clampSettingsToModel(
   );
   const frequencyHz = Math.min(
     maxFrequencyHz,
-    Math.max(1, settings.frequencyHz)
+    Math.max(minFreq, settings.frequencyHz)
   );
 
   const modelMaxPower = isEr ? profile.maxPowerErW : profile.maxPowerNdW;
-  const modelMaxEnergy = isEr ? profile.maxEnergyErMj : profile.maxEnergyNdMj;
+  const modelMaxEnergy = isMaxFluenceMode
+    ? Math.max(profile.maxEnergyNdMj, 200000)
+    : isEr
+    ? profile.maxEnergyErMj
+    : profile.maxEnergyNdMj;
 
   let nextEnergy = settings.energyMj;
   let nextPower = settings.powerW;
@@ -70,7 +90,9 @@ export function clampSettingsToModel(
   const dualPulse = nextPulseMode === 'SWEEPS' || nextPulseMode === 'R-SWEEPS';
   const spotMm = getEffectiveSpotMm(settings, currentHp);
 
-  if (settings.centerDialMetric === 'J/cm2' && nextFluence !== undefined) {
+  if (isMaxCwLike) {
+    nextPower = 0;
+  } else if (settings.centerDialMetric === 'J/cm2' && nextFluence !== undefined) {
     nextPower = computePowerWFromFluence(nextFluence, spotMm, frequencyHz, dualPulse);
   } else if (settings.centerDialMetric !== 'W' && settings.centerDialMetric !== 'mW') {
     nextPower = computePowerW(nextEnergy, frequencyHz, dualPulse);
@@ -78,7 +100,7 @@ export function clampSettingsToModel(
 
   // Enforce model average-power hardware cap (e.g. 4.2 W on SkyPulse)
   let adjustedFreq = frequencyHz;
-  if (nextPower > modelMaxPower && modelMaxPower > 0) {
+  if (!isMaxCwLike && nextPower > modelMaxPower && modelMaxPower > 0) {
     nextPower = modelMaxPower;
     const pulsesPerSec = Math.max(0.5, adjustedFreq) * (dualPulse ? 2 : 1);
     const cappedEnergy = Math.max(5, Math.floor(((modelMaxPower * 1000) / pulsesPerSec) / 5) * 5);

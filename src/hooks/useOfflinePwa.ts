@@ -3,6 +3,7 @@ import { registerSW } from 'virtual:pwa-register';
 import { CLASSIC_ASSET_DEFAULT_PATHS } from '../classic/assets';
 import { DEFAULT_GUI_ASSETS } from '../data/guiAssets';
 import { DEFAULT_SYSTEM_PHOTOS, fetchGlobalSystemPhotos } from '../services/systemAssetsSync';
+import { MAX_CUSTOM_ICON_URLS } from '../max/MaxIcons';
 import { LaserModelId } from '../types/laser';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -25,6 +26,7 @@ const CORE_STATIC_ASSET_URLS: string[] = Array.from(
       DEFAULT_GUI_ASSETS.handpieceTileIcon,
       DEFAULT_GUI_ASSETS.pulseTileIcon,
       ...Object.values(DEFAULT_GUI_ASSETS.categoryIcons),
+      ...Object.values(MAX_CUSTOM_ICON_URLS),
       ...Object.values(DEFAULT_SYSTEM_PHOTOS),
       ...Object.values(CLASSIC_ASSET_DEFAULT_PATHS).filter((p) =>
         p.startsWith('/assets/')

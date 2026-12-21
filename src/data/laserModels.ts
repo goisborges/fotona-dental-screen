@@ -9,6 +9,7 @@ import {
 import { SKYPULSE_BUILT_IN_PROTOCOLS } from './skypulseProtocols';
 import { clampSettingsToModel } from './modelClamping';
 import { parseFotonaClassicTxt } from '../classic/classicImporter';
+import { MAX_EXTRA_HANDPIECES } from '../max/maxMenuData';
 import lwfullRRaw from '../classic/data/lwfullR.txt?raw';
 import {
   GuiPlatformId,
@@ -93,15 +94,24 @@ export const LASER_MODEL_PROFILES: Record<LaserModelId, LaserModelProfile> = {
     description:
       'Expanded dual-wavelength dental and facial aesthetic platform supporting full skin resurfacing, Fotona4D®, and NightLase®.',
     wavelengths: ['Er:YAG', 'Nd:YAG'],
-    erPulseModes: [...ER_YAG_MODES],
-    ndPulseModes: [...ND_YAG_MODES],
+    erPulseModes: [...ER_YAG_MODES, 'SSMOOTH', 'ESTART'],
+    ndPulseModes: ['MSP', 'SP', 'LP', 'VLP', 'FRAC3', 'VERSA', 'PIANO', 'PLLT', 'QCW'],
     maxPowerErW: 20,
     maxPowerNdW: 30,
     maxEnergyErMj: 1500,
     maxEnergyNdMj: 300,
     maxFrequencyErHz: 50,
     maxFrequencyNdHz: 100,
-    compatibleHandpieceIds: HANDPIECES.map((h) => h.id),
+    compatibleHandpieceIds: [
+      ...HANDPIECES.map((h) => h.id),
+      'R33-T',
+      'PS03X',
+      'PS03X_LA',
+      'FS01',
+      'R27_C',
+      'PEN10',
+      'xRestartLong',
+    ],
     categories: [...LIGHTWALKER_CATEGORIES],
   },
   'lightwalker-ne': {
@@ -303,6 +313,13 @@ export function getDefaultHandpiecesForModel(modelId: LaserModelId): HandpieceSp
         base.push({ ...extra });
       }
     }
+  }
+  if (modelId === 'lightwalker-max') {
+    const byId = new Map(base.map((h) => [h.id, h]));
+    for (const extra of MAX_EXTRA_HANDPIECES) {
+      byId.set(extra.id, { ...extra });
+    }
+    return [...byId.values()];
   }
   return base;
 }
