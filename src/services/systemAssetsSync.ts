@@ -27,7 +27,7 @@ export const DEFAULT_SYSTEM_PHOTOS: Record<LaserModelId, string> = {
   skypulse: '/src/assets/images/laser_skypulse_1797345598098.jpg',
   'lightwalker-ii': '/src/assets/images/laser_lightwalker_ii_1797345598121.jpg',
   'lightwalker-max': '/src/assets/images/laser_lightwalker_max_1797345599635.jpg',
-  'lightwalker-ne': '/src/assets/images/laser_lightwalker_ne_1797345599387.jpg',
+  'lightwalker-ne': '/assets/aistudio/lw_ne_card_crop.jpg',
 };
 
 export const ADMIN_PUBLISHER_EMAIL = 'marcos.borges@nationaldental.com';

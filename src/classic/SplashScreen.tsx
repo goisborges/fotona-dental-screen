@@ -1,17 +1,66 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { PowerButtonIcon } from './icons';
 import { ClassicRasterImage } from './ClassicRasterImage';
+import { CommandCodeDialog } from './CommandCodeDialog';
 import { ClassicConsoleController } from './useClassicConsole';
 
 interface SplashScreenProps {
   ctrl: ClassicConsoleController;
 }
 
+const COMMAND_HOLD_MS = 900;
+
 export const SplashScreen: React.FC<SplashScreenProps> = ({ ctrl }) => {
-  const { consoleSettings, assetOverrides, playBootChime, setScreen } = ctrl;
+  const { consoleSettings, assetOverrides, playBootChime, playTone, setScreen } = ctrl;
+  const [showCommandDialog, setShowCommandDialog] = useState(false);
+  const [holdProgress, setHoldProgress] = useState(0);
+  const holdRafRef = useRef<number | null>(null);
+  const holdStartRef = useRef<number>(0);
+  const holdTriggeredRef = useRef<boolean>(false);
+
+  const cancelHold = () => {
+    if (holdRafRef.current !== null) {
+      window.cancelAnimationFrame(holdRafRef.current);
+      holdRafRef.current = null;
+    }
+    setHoldProgress(0);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (holdRafRef.current !== null) {
+        window.cancelAnimationFrame(holdRafRef.current);
+      }
+    };
+  }, []);
+
+  const handlePowerPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (showCommandDialog) return;
+    e.preventDefault();
+    holdTriggeredRef.current = false;
+    holdStartRef.current = performance.now();
+    const tick = (now: number) => {
+      const elapsed = now - holdStartRef.current;
+      const ratio = Math.min(1, elapsed / COMMAND_HOLD_MS);
+      setHoldProgress(ratio);
+      if (ratio >= 1) {
+        holdTriggeredRef.current = true;
+        cancelHold();
+        playTone(1040, 0.04, 0.05);
+        setShowCommandDialog(true);
+        return;
+      }
+      holdRafRef.current = window.requestAnimationFrame(tick);
+    };
+    holdRafRef.current = window.requestAnimationFrame(tick);
+  };
 
   const handlePowerOn = () => {
+    if (holdTriggeredRef.current) {
+      holdTriggeredRef.current = false;
+      return;
+    }
     playBootChime();
     setScreen('categories');
   };
@@ -75,15 +124,46 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ ctrl }) => {
 
         <motion.button
           type="button"
-          aria-label="Power on"
+          aria-label="Power on (press and hold for command code)"
+          title="Click to power on · Press & hold for Command Code"
           whileHover={{ scale: 1.04 }}
           whileTap={{ scale: 0.94 }}
+          onPointerDown={handlePowerPointerDown}
+          onPointerUp={cancelHold}
+          onPointerLeave={cancelHold}
+          onPointerCancel={cancelHold}
           onClick={handlePowerOn}
-          className="absolute right-2 -bottom-1 rounded-full p-1 cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-red-400/60 hover:drop-shadow-[0_0_16px_rgba(220,38,38,0.65)] transition-shadow"
+          className="absolute right-2 -bottom-1 rounded-full p-1 cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-red-400/60 hover:drop-shadow-[0_0_16px_rgba(220,38,38,0.65)] transition-shadow touch-none"
         >
           <PowerButtonIcon size={96} title="Power ON" />
+          {holdProgress > 0 && (
+            <svg
+              viewBox="0 0 108 108"
+              className="absolute -inset-0.5 w-[108px] h-[108px] -rotate-90 pointer-events-none"
+              aria-hidden="true"
+            >
+              <circle
+                cx="54"
+                cy="54"
+                r="49"
+                fill="none"
+                stroke="#1565c0"
+                strokeWidth="4.5"
+                strokeLinecap="round"
+                strokeDasharray={2 * Math.PI * 49}
+                strokeDashoffset={2 * Math.PI * 49 * (1 - holdProgress)}
+              />
+            </svg>
+          )}
         </motion.button>
       </div>
+
+      {showCommandDialog && (
+        <CommandCodeDialog
+          onClose={() => setShowCommandDialog(false)}
+          onPlayKeyTone={playTone}
+        />
+      )}
     </div>
   );
 };
