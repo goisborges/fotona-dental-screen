@@ -279,6 +279,242 @@ export const PulseTileIcon: React.FC<{
   </svg>
 );
 
+export const PulseModeIcon: React.FC<{
+  mode: string;
+  color?: string;
+  width?: number;
+  height?: number;
+  className?: string;
+}> = ({ mode, color = '#2C3238', width = 62, height = 28, className = '' }) => {
+  const m = mode.toUpperCase();
+
+  const doubleArrow = (x1: number, x2: number, y: number) => (
+    <g stroke={color} strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round">
+      <line x1={x1} y1={y} x2={x2} y2={y} />
+      <path d={`M${x1 + 3} ${y - 2.3} L${x1} ${y} L${x1 + 3} ${y + 2.3}`} fill="none" />
+      <path d={`M${x2 - 3} ${y - 2.3} L${x2} ${y} L${x2 - 3} ${y + 2.3}`} fill="none" />
+    </g>
+  );
+
+  const renderWaveform = () => {
+    switch (m) {
+      case 'USP':
+        return (
+          <path
+            d="M8 24 H32 V5 M32 24 H56"
+            stroke={color}
+            strokeWidth="1.3"
+            strokeLinecap="square"
+          />
+        );
+      case 'SSP':
+        return (
+          <path
+            d="M8 24 H29 V5 H35 V24 H56"
+            stroke={color}
+            strokeWidth="1.3"
+            strokeLinejoin="miter"
+          />
+        );
+      case 'MSP':
+        return (
+          <path
+            d="M8 24 H26 V5 H38 V24 H56"
+            stroke={color}
+            strokeWidth="1.3"
+            strokeLinejoin="miter"
+          />
+        );
+      case 'SP':
+        return (
+          <path
+            d="M8 24 H23 V5 H41 V24 H56"
+            stroke={color}
+            strokeWidth="1.3"
+            strokeLinejoin="miter"
+          />
+        );
+      case 'LP':
+        return (
+          <path
+            d="M8 24 H19 V5 H45 V24 H56"
+            stroke={color}
+            strokeWidth="1.3"
+            strokeLinejoin="miter"
+          />
+        );
+      case 'VLP':
+      case 'MAX':
+        return (
+          <path
+            d="M8 24 H13 V5 H51 V24 H56"
+            stroke={color}
+            strokeWidth="1.3"
+            strokeLinejoin="miter"
+          />
+        );
+      case 'QSP':
+        return (
+          <path
+            d="M8 24 H16 V5 H48 V24 H56"
+            stroke={color}
+            strokeWidth="1.3"
+            strokeLinejoin="miter"
+          />
+        );
+      case 'SWEEPS':
+        return (
+          <>
+            <path
+              d="M8 24 H12 V9 H15.5 V24 H48.5 V9 H52 V24 H56"
+              stroke={color}
+              strokeWidth="1.25"
+              strokeLinejoin="miter"
+            />
+            {doubleArrow(21, 45, 5)}
+          </>
+        );
+      case 'R-SWEEPS':
+        return (
+          <>
+            <path
+              d="M8 24 H12 V9 H15.5 V24 H48.5 V9 H52 V24 H56"
+              stroke={color}
+              strokeWidth="1.25"
+              strokeLinejoin="miter"
+            />
+            {doubleArrow(39, 55, 5)}
+          </>
+        );
+      case 'X-SWEEPS':
+        return (
+          <>
+            <path
+              d="M8 24 H12 V9 H15.5 V24 H48.5 V9 H52 V24 H56"
+              stroke={color}
+              strokeWidth="1.25"
+              strokeLinejoin="miter"
+            />
+            {doubleArrow(45.5, 55, 5)}
+          </>
+        );
+      case 'SMOOTH':
+        return (
+          <path
+            d="M8 24 H12 V6 H15.5 V24 H19 V6 H22.5 V24 H26 V6 H29.5 V24 H33 V6 H36.5 V24 H40 V6 H43.5 V24 H47 V6 H50.5 V24 H56"
+            stroke={color}
+            strokeWidth="1.15"
+            strokeLinejoin="miter"
+          />
+        );
+      case 'SSMOOTH':
+        return (
+          <path
+            d="M8 24 H12 V6 H18 V24 H23 V6 H29 V24 H34 V6 H40 V24 H45 V6 H51 V24 H56"
+            stroke={color}
+            strokeWidth="1.2"
+            strokeLinejoin="miter"
+          />
+        );
+      case 'FRAC3':
+        return (
+          <path
+            d="M8 24 H20 V7 H22.5 V24 H30.5 V7 H33 V24 H41 V7 H43.5 V24 H56"
+            stroke={color}
+            strokeWidth="1.25"
+            strokeLinejoin="miter"
+          />
+        );
+      case 'VERSA':
+        return (
+          <path
+            d="M8 24 H12 V8 H52 V24 H56"
+            stroke={color}
+            strokeWidth="1.3"
+            strokeLinejoin="miter"
+          />
+        );
+      case 'PIANO':
+        return (
+          <path
+            d="M6 24 H10 V12 H54 V24 H58"
+            stroke={color}
+            strokeWidth="1.3"
+            strokeLinejoin="miter"
+          />
+        );
+      case 'PLLT':
+        return (
+          <path
+            d="M8 24 H13 V11 H24 V24 H27 V11 H38 V24 H41 V11 H52 V24 H56"
+            stroke={color}
+            strokeWidth="1.2"
+            strokeLinejoin="miter"
+          />
+        );
+      case 'QCW':
+        return (
+          <path
+            d="M6 24 H9 V9 H55 V24 H58"
+            stroke={color}
+            strokeWidth="1.3"
+            strokeDasharray="3 1.5"
+            strokeLinejoin="miter"
+          />
+        );
+      case 'ESTART':
+        return (
+          <path
+            d="M8 24 H17 V14 H28 V9 H46 V24 H56"
+            stroke={color}
+            strokeWidth="1.3"
+            strokeLinejoin="miter"
+          />
+        );
+      case '15MS':
+        return (
+          <path
+            d="M8 24 H18 V7 H46 V24 H56"
+            stroke={color}
+            strokeWidth="1.3"
+            strokeLinejoin="miter"
+          />
+        );
+      case '25MS':
+        return (
+          <path
+            d="M8 24 H13 V7 H51 V24 H56"
+            stroke={color}
+            strokeWidth="1.3"
+            strokeLinejoin="miter"
+          />
+        );
+      default:
+        return (
+          <path
+            d="M8 24 H22 V6 H42 V24 H56"
+            stroke={color}
+            strokeWidth="1.3"
+            strokeLinejoin="miter"
+          />
+        );
+    }
+  };
+
+  return (
+    <svg
+      width={width}
+      height={height}
+      viewBox="0 0 64 28"
+      fill="none"
+      className={`shrink-0 select-none ${className}`}
+      aria-hidden="true"
+    >
+      {renderWaveform()}
+    </svg>
+  );
+};
+
 export const StarburstLaserIcon: React.FC<{
   active?: boolean;
   firing?: boolean;

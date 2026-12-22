@@ -32,6 +32,7 @@ import {
 import { GuiAssetOverrides } from '../data/guiAssets';
 import {
   HandpieceTileIcon,
+  PulseModeIcon,
   PulseTileIcon,
   SpecialtyIcon,
   StarburstLaserIcon,
@@ -39,6 +40,11 @@ import {
 } from '../components/LightWalkerIcons';
 import { TeGIWidget } from '../components/TeGIWidget';
 import { MaxSettingsOverlay } from './MaxSettingsOverlay';
+import {
+  isLiveTreatmentInfoHandpiece,
+  LiveTreatmentInfoPanel,
+  useLiveTreatmentSession,
+} from '../components/LiveTreatmentInfoPanel';
 import { TouchscreenCursorOverlay } from '../components/TouchscreenCursorOverlay';
 import {
   getMaxTilesForTab,
@@ -379,6 +385,18 @@ export const LightWalkerMaxConsole: React.FC<LightWalkerMaxConsoleProps> = ({
     effectiveHandpieces.find((hp) => hp.id === settings.handpieceId) ||
     wavelengthHandpieces[0] ||
     effectiveHandpieces[0];
+
+  const liveSession = useLiveTreatmentSession(
+    systemState === 'READY',
+    isFiring,
+    pulseCount,
+    cumulativeEnergyJ
+  );
+  const showLiveTreatmentInfo =
+    screenView === 'treatment' &&
+    systemState === 'READY' &&
+    systemSettings.liveTreatmentInfo !== false &&
+    isLiveTreatmentInfoHandpiece(currentHandpiece);
 
   const centerMetric = settings.centerDialMetric ?? 'mJ';
   const isMwMetric = centerMetric === 'mW';
@@ -1400,8 +1418,8 @@ export const LightWalkerMaxConsole: React.FC<LightWalkerMaxConsoleProps> = ({
                     </div>
 
                     {/* Scrollable 3-Column Tile Grid */}
-                    <div className="flex-1 overflow-y-auto px-7 py-5">
-                      <div className="grid grid-cols-3 gap-x-5 gap-y-5">
+                    <div className="flex-1 overflow-y-auto px-5 py-4">
+                      <div className="grid grid-cols-3 gap-x-3 gap-y-4">
                         {activeTiles.map((tile) => {
                           const isSelected = selectedTileId === tile.id;
                           return (
@@ -1411,20 +1429,20 @@ export const LightWalkerMaxConsole: React.FC<LightWalkerMaxConsoleProps> = ({
                               onClick={() => {
                                 setSelectedTileId(tile.id);
                               }}
-                              className="flex flex-col items-center gap-2 group focus:outline-none"
+                              className="flex flex-col items-center gap-1.5 group focus:outline-none"
                             >
                               <div
-                                className={`rounded-full p-1 transition-all ${
+                                className={`rounded-full p-[3px] overflow-hidden bg-white transition-all ${
                                   isSelected
-                                    ? 'ring-[3.5px] ring-[#2B5B84] bg-white shadow-sm'
-                                    : 'group-hover:ring-2 group-hover:ring-slate-300'
+                                    ? 'border border-transparent ring-[3.5px] ring-[#2B5B84] shadow-sm'
+                                    : 'border border-[#DCE1E6] group-hover:ring-2 group-hover:ring-slate-300'
                                 }`}
                               >
-                                {renderMaxTileIcon(tile, 96)}
+                                {renderMaxTileIcon(tile, 126)}
                               </div>
                               <span
-                                className={`text-[13px] font-medium tracking-tight text-center leading-tight uppercase ${
-                                  isSelected ? 'text-[#2B5B84]' : 'text-[#374151]'
+                                className={`text-[13.5px] font-semibold tracking-tight text-center leading-tight uppercase ${
+                                  isSelected ? 'text-[#2B5B84]' : 'text-[#2C3238]'
                                 }`}
                               >
                                 {tile.label}
@@ -2003,7 +2021,7 @@ export const LightWalkerMaxConsole: React.FC<LightWalkerMaxConsoleProps> = ({
                       )}
 
                       {activePopover === 'pulse' && (
-                        <div className="absolute top-full left-0 right-[6px] z-30 bg-[#F9FBFC] shadow-[0_6px_18px_rgba(15,23,42,0.10)] border-l border-b border-r border-[#E2E8F0] max-h-[280px] overflow-y-auto divide-y divide-[#EAEEF2]">
+                        <div className="absolute top-full left-0 right-[6px] z-30 bg-[#F9FBFC] shadow-[0_6px_18px_rgba(15,23,42,0.10)] border-l border-b border-r border-[#E2E8F0] max-h-[380px] overflow-y-auto divide-y divide-[#EAEEF2]">
                           {availableModes.map((mode) => {
                             const isSelected = settings.pulseMode === mode;
                             return (
@@ -2071,15 +2089,23 @@ export const LightWalkerMaxConsole: React.FC<LightWalkerMaxConsoleProps> = ({
                                   });
                                   setActivePopover(null);
                                 }}
-                                className={`w-full px-5 py-3 flex items-center justify-between text-left transition-colors ${
+                                className={`w-full h-[46px] pr-5 flex items-center justify-between text-left transition-colors ${
                                   isSelected
                                     ? 'bg-[#EBF1F6] text-[#1E242B] font-medium'
                                     : 'text-[#374151] font-normal hover:bg-[#EEF3F7]'
                                 }`}
                               >
-                                <span className="text-[16.5px] font-screen-tabular">
-                                  {mode}
-                                </span>
+                                <div className="flex items-center min-w-0">
+                                  <div className="w-[92px] flex items-center justify-center shrink-0">
+                                    <PulseModeIcon
+                                      mode={mode}
+                                      color={isSelected ? '#1E242B' : '#3E4650'}
+                                    />
+                                  </div>
+                                  <span className="text-[16.5px] font-screen-tabular tracking-tight">
+                                    {mode}
+                                  </span>
+                                </div>
                                 {isSelected && (
                                   <Check className="w-4 h-4 text-[#2B5B84] shrink-0" />
                                 )}
@@ -2092,15 +2118,33 @@ export const LightWalkerMaxConsole: React.FC<LightWalkerMaxConsoleProps> = ({
                   </div>
                 </div>
 
+                {showLiveTreatmentInfo && (
+                  <LiveTreatmentInfoPanel
+                    wavelength={settings.wavelength}
+                    handpieceShortCode={currentHandpiece.shortCode}
+                    pulseMode={settings.pulseMode}
+                    livePulses={liveSession.livePulses}
+                    liveEnergyJ={liveSession.liveEnergyJ}
+                    elapsedSec={liveSession.elapsedSec}
+                    history={liveSession.history}
+                    onTopPullPointerDown={(e) => handleTopPullPointerDown(e)}
+                    onTopPullPointerMove={handleTopPullPointerMove}
+                    onTopPullPointerUp={handleTopPullPointerUp}
+                    onTopPullPointerCancel={handleTopPullPointerCancel}
+                  />
+                )}
+
                 {/* ================= MAIN STAGE: 3 FULL CIRCULAR RADIAL DIALS (exact LightWalkerConsole geometry) ================= */}
                 <div
-                  className="flex-1 min-h-0 relative"
+                  className={`flex-1 min-h-0 relative ${
+                    showLiveTreatmentInfo ? 'z-20 pointer-events-none' : ''
+                  }`}
                   onClick={() => {
                     if (activePopover) setActivePopover(null);
                   }}
                 >
                   {/* Multi-Step Clinical Protocol Selector (e.g., Coarse hair / Thin hair) */}
-                  {protocolSteps.length > 1 && (
+                  {protocolSteps.length > 1 && !showLiveTreatmentInfo && (
                     <div
                       style={{ left: 14, top: 8, width: 314 }}
                       onClick={(e) => e.stopPropagation()}
@@ -2144,7 +2188,7 @@ export const LightWalkerMaxConsole: React.FC<LightWalkerMaxConsoleProps> = ({
                   {/* LEFT DIAL: Frequency (Hz, top 180°) & Timer (s, bottom 180°) */}
                   <div
                     style={{ left: 184 - 158, top: 344 - 158 }}
-                    className="absolute flex flex-col items-center"
+                    className="absolute flex flex-col items-center pointer-events-auto"
                   >
                     <div
                       className="relative w-[316px] h-[316px] select-none"
@@ -2628,7 +2672,7 @@ export const LightWalkerMaxConsole: React.FC<LightWalkerMaxConsoleProps> = ({
                   {/* RIGHT DIAL: Spot Size (mm) for R33/R30A OR Air/Water Spray Gauge for dental/spray handpieces */}
                   <div
                     style={{ left: 840 - 158, top: 344 - 158 }}
-                    className="absolute flex flex-col items-center"
+                    className="absolute flex flex-col items-center pointer-events-auto"
                   >
                     {isSpotSizeRightDial ? (
                       <div

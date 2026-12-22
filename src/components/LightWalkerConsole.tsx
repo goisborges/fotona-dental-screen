@@ -38,6 +38,7 @@ import {
 import { GuiAssetOverrides } from '../data/guiAssets';
 import {
   HandpieceTileIcon,
+  PulseModeIcon,
   PulseTileIcon,
   SpecialtyIcon,
   StarburstLaserIcon,
@@ -45,6 +46,12 @@ import {
 } from './LightWalkerIcons';
 import { TeGIWidget } from './TeGIWidget';
 import { SystemSettingsOverlay } from './SystemSettingsOverlay';
+import { LightWalkerIISettingsOverlay } from './LightWalkerIISettingsOverlay';
+import {
+  isLiveTreatmentInfoHandpiece,
+  LiveTreatmentInfoPanel,
+  useLiveTreatmentSession,
+} from './LiveTreatmentInfoPanel';
 import { TouchscreenCursorOverlay } from './TouchscreenCursorOverlay';
 
 interface LightWalkerConsoleProps {
@@ -284,6 +291,18 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
     handpieces.find((hp) => hp.id === settings.handpieceId) ||
     wavelengthHandpieces[0] ||
     handpieces[0];
+
+  const liveSession = useLiveTreatmentSession(
+    systemState === 'READY',
+    isFiring,
+    pulseCount,
+    cumulativeEnergyJ
+  );
+  const showLiveTreatmentInfo =
+    screenView === 'treatment' &&
+    systemState === 'READY' &&
+    systemSettings.liveTreatmentInfo !== false &&
+    isLiveTreatmentInfoHandpiece(currentHandpiece);
 
   const centerMetric = settings.centerDialMetric ?? 'mJ';
   const isMwMetric = centerMetric === 'mW';
@@ -1197,8 +1216,8 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
             {/* Split Content: Left 3xN Specialty Grid + Right Procedure List */}
             <div className="flex-1 min-h-0 grid grid-cols-12">
               {/* Left Specialty Grid */}
-              <div className="col-span-7 px-7 py-5 bg-[#F4F6F8] border-r border-[#DFE4E8] overflow-y-auto">
-                <div className="grid grid-cols-3 gap-x-5 gap-y-5">
+              <div className="col-span-7 px-5 pt-5 pb-4 bg-[#F4F6F8] border-r border-[#DFE4E8] overflow-y-auto">
+                <div className="grid grid-cols-3 gap-x-3 gap-y-4">
                   {visibleCategories.map((cat) => {
                     const isSelected = menuCategory === cat;
                     return (
@@ -1206,20 +1225,20 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
                         key={cat}
                         type="button"
                         onClick={() => setMenuCategory(cat)}
-                        className="flex flex-col items-center gap-2 group focus:outline-none"
+                        className="flex flex-col items-center gap-1.5 group focus:outline-none"
                       >
                         <div
-                          className={`rounded-full p-1 transition-all ${
+                          className={`rounded-full p-[3px] overflow-hidden bg-white transition-all ${
                             isSelected
-                              ? 'ring-[3.5px] ring-[#2B5B84] bg-white shadow-sm'
-                              : 'group-hover:ring-2 group-hover:ring-slate-300'
+                              ? 'border border-transparent ring-[3.5px] ring-[#2B5B84] shadow-sm'
+                              : 'border border-[#DCE1E6] group-hover:ring-2 group-hover:ring-slate-300'
                           }`}
                         >
-                          {renderCategoryIcon(cat, 96)}
+                          {renderCategoryIcon(cat, 126)}
                         </div>
                         <span
-                          className={`text-[13px] font-medium tracking-tight text-center leading-tight uppercase ${
-                            isSelected ? 'text-[#2B5B84]' : 'text-[#374151]'
+                          className={`text-[13.5px] font-semibold tracking-tight text-center leading-tight uppercase ${
+                            isSelected ? 'text-[#2B5B84]' : 'text-[#2C3238]'
                           }`}
                         >
                           {cat}
@@ -1232,20 +1251,20 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
                     <button
                       type="button"
                       onClick={() => setMenuCategory('CUSTOM')}
-                      className="flex flex-col items-center gap-2 group focus:outline-none"
+                      className="flex flex-col items-center gap-1.5 group focus:outline-none"
                     >
                       <div
-                        className={`rounded-full p-1 transition-all ${
+                        className={`rounded-full p-[3px] overflow-hidden bg-white transition-all ${
                           menuCategory === 'CUSTOM'
-                            ? 'ring-[3.5px] ring-[#2B5B84] bg-white shadow-sm'
-                            : 'group-hover:ring-2 group-hover:ring-slate-300'
+                            ? 'border border-transparent ring-[3.5px] ring-[#2B5B84] shadow-sm'
+                            : 'border border-[#DCE1E6] group-hover:ring-2 group-hover:ring-slate-300'
                         }`}
                       >
-                        {renderCategoryIcon('CUSTOM', 96)}
+                        {renderCategoryIcon('CUSTOM', 126)}
                       </div>
                       <span
-                        className={`text-[13px] font-medium tracking-tight text-center leading-tight uppercase ${
-                          menuCategory === 'CUSTOM' ? 'text-[#2B5B84]' : 'text-[#374151]'
+                        className={`text-[13.5px] font-semibold tracking-tight text-center leading-tight uppercase ${
+                          menuCategory === 'CUSTOM' ? 'text-[#2B5B84]' : 'text-[#2C3238]'
                         }`}
                       >
                         FAVORITES ({customProtocols.length})
@@ -1861,7 +1880,7 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
                   )}
 
                   {activePopover === 'pulse' && (
-                    <div className="absolute top-full left-0 right-[6px] z-30 bg-[#F9FBFC] shadow-[0_6px_18px_rgba(15,23,42,0.10)] border-l border-b border-r border-[#E2E8F0] divide-y divide-[#EAEEF2]">
+                    <div className="absolute top-full left-0 right-[6px] z-30 bg-[#F9FBFC] shadow-[0_6px_18px_rgba(15,23,42,0.10)] border-l border-b border-r border-[#E2E8F0] max-h-[380px] overflow-y-auto divide-y divide-[#EAEEF2]">
                       {availableModes.map((mode) => {
                         const isSelected = settings.pulseMode === mode;
                         return (
@@ -1933,15 +1952,23 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
                               });
                               setActivePopover(null);
                             }}
-                            className={`w-full px-5 py-3 flex items-center justify-between text-left transition-colors ${
+                            className={`w-full h-[46px] pr-5 flex items-center justify-between text-left transition-colors ${
                               isSelected
                                 ? 'bg-[#EBF1F6] text-[#1E242B] font-medium'
                                 : 'text-[#374151] font-normal hover:bg-[#EEF3F7]'
                             }`}
                           >
-                            <span className="text-[16.5px] font-screen-tabular">
-                              {mode}
-                            </span>
+                            <div className="flex items-center min-w-0">
+                              <div className="w-[92px] flex items-center justify-center shrink-0">
+                                <PulseModeIcon
+                                  mode={mode}
+                                  color={isSelected ? '#1E242B' : '#3E4650'}
+                                />
+                              </div>
+                              <span className="text-[16.5px] font-screen-tabular tracking-tight">
+                                {mode}
+                              </span>
+                            </div>
                             {isSelected && (
                               <Check className="w-4 h-4 text-[#2B5B84] shrink-0" />
                             )}
@@ -1954,15 +1981,33 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
               </div>
             </div>
 
+            {showLiveTreatmentInfo && (
+              <LiveTreatmentInfoPanel
+                wavelength={settings.wavelength}
+                handpieceShortCode={currentHandpiece.shortCode}
+                pulseMode={settings.pulseMode}
+                livePulses={liveSession.livePulses}
+                liveEnergyJ={liveSession.liveEnergyJ}
+                elapsedSec={liveSession.elapsedSec}
+                history={liveSession.history}
+                onTopPullPointerDown={(e) => handleTopPullPointerDown(e)}
+                onTopPullPointerMove={handleTopPullPointerMove}
+                onTopPullPointerUp={handleTopPullPointerUp}
+                onTopPullPointerCancel={handleTopPullPointerCancel}
+              />
+            )}
+
             {/* ================= MAIN STAGE: 3 CIRCULAR RADIAL DIALS (1024 x 506 area) ================= */}
             <div
-              className="flex-1 min-h-0 relative"
+              className={`flex-1 min-h-0 relative ${
+                showLiveTreatmentInfo ? 'z-20 pointer-events-none' : ''
+              }`}
               onClick={() => {
                 if (activePopover) setActivePopover(null);
               }}
             >
                 {/* Multi-Step Clinical Protocol Selector in Upper-Left Clear Stage Space */}
-                {protocolSteps.length > 1 && (
+                {protocolSteps.length > 1 && !showLiveTreatmentInfo && (
                   <div
                     style={{ left: 14, top: 8, width: 314 }}
                     onClick={(e) => e.stopPropagation()}
@@ -2004,7 +2049,7 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
                 {/* LEFT DIAL: Frequency (Hz, top 180°) & Timer (s, bottom 180°), centered at (184, 478) on screen -> y = 344 in stage */}
                 <div
                   style={{ left: 184 - 158, top: 344 - 158 }}
-                  className="absolute flex flex-col items-center"
+                  className="absolute flex flex-col items-center pointer-events-auto"
                 >
                   <div
                     className="relative w-[316px] h-[316px] select-none"
@@ -2618,7 +2663,7 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
                 {/* RIGHT DIAL: Air (top 180°) & Water (bottom 180°) Spray Gauge, centered at (840, 478) -> y = 344 in stage */}
                 <div
                   style={{ left: 840 - 158, top: 344 - 158 }}
-                  className="absolute flex flex-col items-center"
+                  className="absolute flex flex-col items-center pointer-events-auto"
                 >
                   <div
                     className="relative w-[316px] h-[316px] select-none"
@@ -3139,23 +3184,46 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
           </div>
         )}
 
-          <SystemSettingsOverlay
-            isOpen={showSettingsShade}
-            dragProgressPx={settingsDragPx}
-            activeModelProfile={activeModelProfile}
-            systemSettings={systemSettings}
-            onUpdateSystemSettings={onUpdateSystemSettings}
-            onClose={() => setShowSettingsShade(false)}
-            onBottomBarPointerDown={handleBottomShadePointerDown}
-            onBottomBarPointerMove={handleBottomShadePointerMove}
-            onBottomBarPointerUp={handleBottomShadePointerUp}
-            onBottomBarPointerCancel={handleBottomShadePointerCancel}
-            pulseCount={pulseCount}
-            cumulativeEnergyJ={cumulativeEnergyJ}
-            onResetCounter={onResetCounter}
-            handpieceCount={handpieces.length}
-            protocolCount={allProtocols.length}
-          />
+          {activeModelProfile.id === 'lightwalker-ii' ? (
+            <LightWalkerIISettingsOverlay
+              isOpen={showSettingsShade}
+              dragProgressPx={settingsDragPx}
+              activeModelProfile={activeModelProfile}
+              activeGroupLabel={
+                screenView === 'home' ? 'LIGHTWALKER II' : activeProtocol.category
+              }
+              systemSettings={systemSettings}
+              onUpdateSystemSettings={onUpdateSystemSettings}
+              onClose={() => setShowSettingsShade(false)}
+              onBottomBarPointerDown={handleBottomShadePointerDown}
+              onBottomBarPointerMove={handleBottomShadePointerMove}
+              onBottomBarPointerUp={handleBottomShadePointerUp}
+              onBottomBarPointerCancel={handleBottomShadePointerCancel}
+              pulseCount={pulseCount}
+              cumulativeEnergyJ={cumulativeEnergyJ}
+              onResetCounter={onResetCounter}
+              handpieceCount={handpieces.length}
+              protocolCount={allProtocols.length}
+            />
+          ) : (
+            <SystemSettingsOverlay
+              isOpen={showSettingsShade}
+              dragProgressPx={settingsDragPx}
+              activeModelProfile={activeModelProfile}
+              systemSettings={systemSettings}
+              onUpdateSystemSettings={onUpdateSystemSettings}
+              onClose={() => setShowSettingsShade(false)}
+              onBottomBarPointerDown={handleBottomShadePointerDown}
+              onBottomBarPointerMove={handleBottomShadePointerMove}
+              onBottomBarPointerUp={handleBottomShadePointerUp}
+              onBottomBarPointerCancel={handleBottomShadePointerCancel}
+              pulseCount={pulseCount}
+              cumulativeEnergyJ={cumulativeEnergyJ}
+              onResetCounter={onResetCounter}
+              handpieceCount={handpieces.length}
+              protocolCount={allProtocols.length}
+            />
+          )}
 
           {/* Shutdown Confirmation Dialog (Fotona Home Power Button) */}
           {showShutdownDialog && !isPoweredOff && (

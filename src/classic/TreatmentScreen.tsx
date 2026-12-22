@@ -18,6 +18,10 @@ import {
   ThermalEffectIcon,
   WaterFlowIcon,
 } from './icons';
+import {
+  ClassicHandpieceOption,
+  SelectHandpieceDialog,
+} from './SelectHandpieceDialog';
 import { ClassicConsoleController } from './useClassicConsole';
 
 interface TreatmentScreenProps {
@@ -166,6 +170,7 @@ export const TreatmentScreen: React.FC<TreatmentScreenProps> = ({ ctrl }) => {
   } = ctrl;
 
   const [shutdownProgress, setShutdownProgress] = useState(0);
+  const [showHandpieceDialog, setShowHandpieceDialog] = useState(false);
   const holdRafRef = useRef<number | null>(null);
   const holdStartRef = useRef<number>(0);
   const holdTriggeredRef = useRef<boolean>(false);
@@ -498,12 +503,12 @@ export const TreatmentScreen: React.FC<TreatmentScreenProps> = ({ ctrl }) => {
         <div className="h-full px-4 flex items-center justify-center">
           <motion.button
             type="button"
-            onClick={() => setScreen('more')}
+            onClick={() => setShowHandpieceDialog(true)}
             animate={{ opacity: isFiring ? [1, 0.38, 1] : 1 }}
             transition={
               isFiring ? { duration: 0.4, repeat: Infinity, ease: 'easeInOut' } : undefined
             }
-            title="Active handpiece / fiber (click More to change)"
+            title="Click to select handpiece"
             className="w-full h-[38px] px-3 rounded-[2px] border border-[#475569] flex items-center justify-center gap-2.5 cursor-pointer"
             style={{
               background: 'linear-gradient(180deg, #1b1b1b 0%, #050505 100%)',
@@ -1266,6 +1271,56 @@ export const TreatmentScreen: React.FC<TreatmentScreenProps> = ({ ctrl }) => {
           More
         </button>
       </div>
+
+      {showHandpieceDialog && (
+        <SelectHandpieceDialog
+          currentHandpieceCode={treatment.handpieceCode}
+          currentWavelength={treatment.wavelength}
+          onCancel={() => setShowHandpieceDialog(false)}
+          onSelect={(opt: ClassicHandpieceOption) => {
+            if (isReady) {
+              toggleReady(false);
+            }
+            const matched = handpieces.find(
+              (h) =>
+                h.shortCode.toUpperCase().replace(/\s+/g, '') ===
+                  opt.code.toUpperCase().replace(/\s+/g, '') ||
+                h.id.toUpperCase().replace(/\s+/g, '') ===
+                  opt.code.toUpperCase().replace(/\s+/g, '')
+            );
+            const nextCode = matched?.shortCode ?? opt.code;
+            const switchingWl = treatment.wavelength !== opt.wavelength;
+            updateTreatmentWithClamp((prev) => {
+              if (!switchingWl) {
+                return {
+                  ...prev,
+                  handpieceCode: nextCode,
+                };
+              }
+              const isNextEr = opt.wavelength === 'Er:YAG';
+              return {
+                ...prev,
+                wavelength: opt.wavelength,
+                handpieceCode: nextCode,
+                pulseMode: isNextEr ? 'SSP' : 'MSP',
+                isMaxTag: false,
+                metric: isNextEr ? 'mJ' : 'W',
+                powerW: isNextEr ? prev.powerW : 2.0,
+                energyMj: isNextEr ? 200 : prev.energyMj,
+                frequencyHz: isNextEr ? Math.min(50, prev.frequencyHz) : 20,
+                waterLevel: isNextEr ? 4 : 0,
+                airLevel: isNextEr ? 4 : 0,
+                waterEnabled: isNextEr,
+                airEnabled: isNextEr,
+                timerEnabled: !isNextEr,
+                timerSec: 60,
+              };
+            });
+            playTone(960, 0.03, 0.04);
+            setShowHandpieceDialog(false);
+          }}
+        />
+      )}
     </div>
   );
 };
