@@ -27,7 +27,7 @@ export const SpecialtyIcon: React.FC<{
         </linearGradient>
       </defs>
 
-      <circle cx="40" cy="40" r="37" fill={`url(#${id})`} stroke="#D8DEE4" strokeWidth="1" />
+      <circle cx="40" cy="40" r="39.2" fill={`url(#${id})`} stroke="#D8DEE4" strokeWidth="1" />
 
       {category === 'CONSERVATIVE' && (
         <g>

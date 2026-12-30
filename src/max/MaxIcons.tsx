@@ -99,7 +99,7 @@ export const MaxTileIcon: React.FC<{
     >
       <defs>
         <clipPath id={`${uid}-clip`}>
-          <circle cx="50" cy="50" r="48" />
+          <circle cx="50" cy="50" r="49.2" />
         </clipPath>
         <radialGradient id={`${uid}-light`} cx="42%" cy="32%" r="72%">
           <stop offset="0%" stopColor="#FFFFFF" />
@@ -427,7 +427,7 @@ export const MaxTileIcon: React.FC<{
         )}
       </g>
 
-      <circle cx="50" cy="50" r="48" fill="none" stroke="#CBD5E1" strokeWidth="1.2" />
+      <circle cx="50" cy="50" r="49.2" fill="none" stroke="#CBD5E1" strokeWidth="1.2" />
     </svg>
   );
 };

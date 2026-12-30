@@ -53,6 +53,11 @@ import {
   useLiveTreatmentSession,
 } from './LiveTreatmentInfoPanel';
 import { TouchscreenCursorOverlay } from './TouchscreenCursorOverlay';
+import { AndroidPowerPhase, AndroidPowerScreen } from './AndroidPowerScreen';
+import { ServicePasswordKeyboard } from './ServicePasswordKeyboard';
+import { AndroidServiceModeOverlay } from './AndroidServiceModeOverlay';
+import { SkyPulseCoolantRefillScreen } from './SkyPulseCoolantRefillScreen';
+import { AndroidUserAuthScreen } from './AndroidUserAuthScreen';
 
 interface LightWalkerConsoleProps {
   activeModelProfile: LaserModelProfile;
@@ -139,7 +144,22 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
   const [activePopover, setActivePopover] = useState<ActiveTilePopover>(null);
   const [showTegiTray, setShowTegiTray] = useState(false);
   const [showShutdownDialog, setShowShutdownDialog] = useState(false);
-  const [isPoweredOff, setIsPoweredOff] = useState(false);
+  const [powerPhase, setPowerPhase] = useState<AndroidPowerPhase>('initializing');
+  const [bootFading, setBootFading] = useState(false);
+  const [showServicePassword, setShowServicePassword] = useState(false);
+  const [showServiceMode, setShowServiceMode] = useState(false);
+  const [showCoolantRefill, setShowCoolantRefill] = useState(false);
+  const [showUserAuth, setShowUserAuth] = useState(true);
+  const powerTimersRef = useRef<number[]>([]);
+  const isPoweredOff = powerPhase === 'off';
+  const isPowerTransitioning =
+    powerPhase === 'initializing' || powerPhase === 'shutting-down';
+  const isServiceLocked =
+    showUserAuth || showServicePassword || showServiceMode || showCoolantRefill;
+  const clearPowerTimers = () => {
+    powerTimersRef.current.forEach((id) => window.clearTimeout(id));
+    powerTimersRef.current = [];
+  };
   const [showSettingsShade, setShowSettingsShade] = useState(false);
   const [settingsDragPx, setSettingsDragPx] = useState<number | null>(null);
   const settingsDragRef = useRef<{
@@ -202,12 +222,29 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
   }, [activeProtocol.id]);
 
   useEffect(() => {
-    setIsPoweredOff(false);
+    clearPowerTimers();
     setShowShutdownDialog(false);
     setShowSettingsShade(false);
+    setShowServicePassword(false);
+    setShowServiceMode(false);
+    setShowCoolantRefill(false);
+    setShowUserAuth(true);
     setActivePopover(null);
     setMenuCategory(null);
     setScreenView('home');
+    setPowerPhase('initializing');
+    setBootFading(false);
+    const fadeId = window.setTimeout(() => {
+      setBootFading(true);
+    }, 1750);
+    const doneId = window.setTimeout(() => {
+      setPowerPhase('running');
+      setBootFading(false);
+    }, 2050);
+    powerTimersRef.current = [fadeId, doneId];
+    return () => {
+      clearPowerTimers();
+    };
   }, [consoleSessionKey]);
 
   useEffect(() => {
@@ -962,11 +999,23 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
     }
     setShowShutdownDialog(false);
     setShowSettingsShade(false);
-    setIsPoweredOff(true);
+    setShowServicePassword(false);
+    setShowServiceMode(false);
+    setShowCoolantRefill(false);
+    setShowUserAuth(false);
+    clearPowerTimers();
+    setBootFading(false);
+    setPowerPhase('shutting-down');
+    const offId = window.setTimeout(() => {
+      setPowerPhase('off');
+    }, 2000);
+    powerTimersRef.current = [offId];
   };
 
   const handlePowerOn = () => {
-    setIsPoweredOff(false);
+    clearPowerTimers();
+    setBootFading(false);
+    setPowerPhase('initializing');
     setShowShutdownDialog(false);
     setMenuCategory(null);
     setScreenView('home');
@@ -1194,14 +1243,14 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
                 type="button"
                 onPointerDown={(e) => {
                   e.stopPropagation();
-                  handleTopPullPointerDown(e, 'go-treatment');
+                  handleTopPullPointerDown(e, 'open-settings');
                 }}
                 onPointerMove={handleTopPullPointerMove}
                 onPointerUp={handleTopPullPointerUp}
                 onPointerCancel={handleTopPullPointerCancel}
-                title="Click to return to Treatment Screen · Drag down for System Settings"
-                aria-label="Return to Treatment Screen or drag down for System Settings"
-                className="absolute left-1/2 -translate-x-1/2 top-2 flex flex-col items-center px-4 py-0.5 text-slate-600 hover:text-slate-900 transition-colors touch-none"
+                title="Open System Settings (click or drag down)"
+                aria-label="Open System Settings"
+                className="absolute left-1/2 -translate-x-1/2 top-2 flex flex-col items-center px-4 py-0.5 text-slate-600 hover:text-slate-900 transition-colors touch-none cursor-ns-resize"
               >
                 <span className="w-14 h-[2px] bg-slate-500/75 rounded-full mb-1" />
                 <svg viewBox="0 0 24 10" className="w-6 h-2.5" fill="currentColor">
@@ -1228,10 +1277,10 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
                         className="flex flex-col items-center gap-1.5 group focus:outline-none"
                       >
                         <div
-                          className={`rounded-full p-[3px] overflow-hidden bg-white transition-all ${
+                          className={`w-[126px] h-[126px] flex items-center justify-center rounded-full overflow-hidden transition-all ${
                             isSelected
-                              ? 'border border-transparent ring-[3.5px] ring-[#2B5B84] shadow-sm'
-                              : 'border border-[#DCE1E6] group-hover:ring-2 group-hover:ring-slate-300'
+                              ? 'ring-[3.5px] ring-[#2B5B84] shadow-sm'
+                              : 'group-hover:ring-2 group-hover:ring-slate-300'
                           }`}
                         >
                           {renderCategoryIcon(cat, 126)}
@@ -1254,10 +1303,10 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
                       className="flex flex-col items-center gap-1.5 group focus:outline-none"
                     >
                       <div
-                        className={`rounded-full p-[3px] overflow-hidden bg-white transition-all ${
+                        className={`w-[126px] h-[126px] flex items-center justify-center rounded-full overflow-hidden transition-all ${
                           menuCategory === 'CUSTOM'
-                            ? 'border border-transparent ring-[3.5px] ring-[#2B5B84] shadow-sm'
-                            : 'border border-[#DCE1E6] group-hover:ring-2 group-hover:ring-slate-300'
+                            ? 'ring-[3.5px] ring-[#2B5B84] shadow-sm'
+                            : 'group-hover:ring-2 group-hover:ring-slate-300'
                         }`}
                       >
                         {renderCategoryIcon('CUSTOM', 126)}
@@ -3310,16 +3359,21 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
                   </button>
                 </div>
 
-                {/* Bottom-Right Double Gears Settings Shortcut */}
+                {/* Bottom-Right Double Gears Service Mode Entry (114632 SM, p. 66–67) */}
                 <button
                   type="button"
                   onClick={() => {
+                    onFootswitchChange(false);
+                    if (systemState === 'READY') {
+                      onToggleSystemState();
+                    }
                     setShowShutdownDialog(false);
-                    setShowSettingsShade(true);
+                    setShowSettingsShade(false);
+                    setShowServicePassword(true);
                   }}
-                  aria-label="Open System Settings"
-                  title="System Settings"
-                  className="absolute right-[16px] bottom-[14px] p-1.5 text-white/70 hover:text-white transition-colors"
+                  aria-label="Enter Service Mode"
+                  title="Service Mode (enter OTPS)"
+                  className="absolute right-[16px] bottom-[14px] p-1.5 text-white/75 hover:text-white transition-colors cursor-pointer"
                 >
                   <svg
                     viewBox="0 0 38 34"
@@ -3339,6 +3393,67 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
                 </button>
               </div>
             </div>
+          )}
+
+          {/* User Authorization Pattern Lock Screen (shown after Initializing) */}
+          {showUserAuth && !isPoweredOff && powerPhase !== 'shutting-down' && (
+            <AndroidUserAuthScreen
+              onUnlock={() => setShowUserAuth(false)}
+              onOpenCommandKeyboard={() => setShowServicePassword(true)}
+            />
+          )}
+
+          {/* Service Screen Password Keyboard (OTPS · REFILL on SkyPulse®) */}
+          {showServicePassword && !isPoweredOff && !isPowerTransitioning && (
+            <ServicePasswordKeyboard
+              onUnlockServiceMode={() => {
+                setShowServicePassword(false);
+                setShowServiceMode(true);
+              }}
+              onCommandRefill={
+                activeModelProfile.id === 'skypulse'
+                  ? () => {
+                      setShowServicePassword(false);
+                      setShowCoolantRefill(true);
+                    }
+                  : undefined
+              }
+              onClose={() => setShowServicePassword(false)}
+            />
+          )}
+
+          {/* SkyPulse® Coolant Refill Procedure Screen */}
+          {showCoolantRefill &&
+            activeModelProfile.id === 'skypulse' &&
+            !isPoweredOff &&
+            !isPowerTransitioning && (
+              <SkyPulseCoolantRefillScreen
+                onClose={() => setShowCoolantRefill(false)}
+              />
+            )}
+
+          {/* Shared Android Service Mode Overlay */}
+          {showServiceMode && !isPoweredOff && !isPowerTransitioning && (
+            <AndroidServiceModeOverlay
+              activeModelProfile={activeModelProfile}
+              systemSettings={systemSettings}
+              onUpdateSystemSettings={onUpdateSystemSettings}
+              handpieces={handpieces}
+              protocols={allProtocols}
+              pulseCount={pulseCount}
+              onResetCounter={onResetCounter}
+              onExitToUser={() => setShowServiceMode(false)}
+              onConfirmShutdown={handleConfirmShutdown}
+            />
+          )}
+
+          {/* Boot / Shutdown Transition Splash (SkyPulse® & LightWalker II) */}
+          {(powerPhase === 'initializing' || powerPhase === 'shutting-down') && (
+            <AndroidPowerScreen
+              modelTitle={activeModelProfile.screenTitle}
+              mode={powerPhase}
+              fadingOut={powerPhase === 'initializing' && bootFading}
+            />
           )}
 
           {/* Powered-Off Black Screen */}
@@ -3376,17 +3491,31 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
         <div className="flex items-center gap-3 font-screen-tabular shrink-0">
           <button
             type="button"
-            disabled={isPoweredOff}
+            disabled={isPoweredOff || isPowerTransitioning || isServiceLocked}
             onClick={onToggleSystemState}
             className={`px-2.5 py-1 rounded text-[11px] font-semibold border transition-colors whitespace-nowrap ${
-              isPoweredOff
+              isPoweredOff || isPowerTransitioning || isServiceLocked
                 ? 'bg-[#1F2329] border-[#2E333C] text-slate-500 cursor-not-allowed'
                 : systemState === 'READY'
                 ? 'bg-[#B91C1C] border-[#991B1B] text-white'
                 : 'bg-[#2A2F37] border-[#434A56] text-slate-200 hover:bg-[#343A44]'
             }`}
           >
-            {isPoweredOff ? 'OFF' : systemState === 'READY' ? 'READY' : 'STANDBY'}
+            {isPoweredOff
+              ? 'OFF'
+              : powerPhase === 'initializing'
+              ? 'INITIALIZING'
+              : powerPhase === 'shutting-down'
+              ? 'SHUTTING DOWN'
+              : showCoolantRefill
+              ? 'REFILL'
+              : showServicePassword || showServiceMode
+              ? 'SERVICE'
+              : showUserAuth
+              ? 'LOCKED'
+              : systemState === 'READY'
+              ? 'READY'
+              : 'STANDBY'}
           </button>
           {systemState === 'READY' && (
             <button
