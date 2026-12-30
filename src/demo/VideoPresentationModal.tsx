@@ -15,6 +15,7 @@ import {
 import { GuiAssetOverrides } from '../data/guiAssets';
 import { AndroidPowerScreen } from '../components/AndroidPowerScreen';
 import { PulseModeIcon, SpecialtyIcon } from '../components/LightWalkerIcons';
+import { FotonaWelcomeBackdrop } from '../components/FotonaWelcomeBackdrop';
 import { MAX_CUSTOM_ICON_URLS } from '../max/MaxIcons';
 import { SelectHandpieceDialog } from '../classic/SelectHandpieceDialog';
 import { CLASSIC_ASSET_DEFAULT_PATHS } from '../classic/assets';
@@ -623,12 +624,22 @@ export const VideoPresentationModal: React.FC<VideoPresentationModalProps> = ({
                         </div>
                       ))}
                     </div>
-                    <div className="col-span-5 flex flex-col items-center justify-center text-slate-400 bg-[#F8FAFC]">
-                      <div className="text-[22px] font-medium text-slate-500">
-                        Welcome to Fotona®
-                      </div>
-                      <div className="text-[14px] mt-1">
-                        please select procedure group
+                    <div className="relative col-span-5 overflow-hidden flex flex-col items-center justify-center bg-white">
+                      <FotonaWelcomeBackdrop className="absolute inset-0" />
+                      <div className="relative z-10 flex flex-col items-center text-center -mt-4">
+                        <div className="text-[27px] font-extralight tracking-[-0.015em] text-[#1F2429] whitespace-nowrap">
+                          Welcome to Fotona
+                          <sup className="text-[14px] font-light ml-0.5 text-[#2E343B]">
+                            ®
+                          </sup>
+                        </div>
+                        <div className="mt-[92px] text-[18px] font-extralight leading-[1.28] text-[#2F353C]">
+                          <div>please select</div>
+                          <div>procedure group</div>
+                        </div>
+                        <div className="mt-2.5 text-[17px] font-extralight tracking-[0.06em] text-[#3B424A]">
+                          &lt;&lt;&lt;
+                        </div>
                       </div>
                     </div>
                   </div>

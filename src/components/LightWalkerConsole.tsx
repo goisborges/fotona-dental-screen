@@ -44,6 +44,7 @@ import {
   StarburstLaserIcon,
   WaveTileIcon,
 } from './LightWalkerIcons';
+import { FotonaWelcomeBackdrop } from './FotonaWelcomeBackdrop';
 import { TeGIWidget } from './TeGIWidget';
 import { SystemSettingsOverlay } from './SystemSettingsOverlay';
 import { LightWalkerIISettingsOverlay } from './LightWalkerIISettingsOverlay';
@@ -1358,84 +1359,23 @@ export const LightWalkerConsole: React.FC<LightWalkerConsoleProps> = ({
 
                 {/* Right Drawer Body: Welcome Prompt or Vertical Procedure List */}
                 {!menuCategory ? (
-                  <div className="relative flex-1 min-h-0 overflow-hidden bg-[#F4F6F8] flex flex-col items-center justify-center px-6">
-                    {/* Right-Edge Textured Molar Contour & Target Ring Motif */}
-                    <svg
-                      viewBox="0 0 220 340"
-                      aria-hidden="true"
-                      className="pointer-events-none select-none absolute right-[-26px] top-[34px] w-[210px] h-[330px] opacity-85"
-                    >
-                      <defs>
-                        <radialGradient id="toothRippleShade" cx="35%" cy="32%" r="72%">
-                          <stop offset="0%" stopColor="#DDE1E6" stopOpacity="0.95" />
-                          <stop offset="55%" stopColor="#D3D8DE" stopOpacity="0.7" />
-                          <stop offset="100%" stopColor="#F4F6F8" stopOpacity="0" />
-                        </radialGradient>
-                      </defs>
-                      {/* Soft organic molar & root silhouette */}
-                      <path
-                        d="M115 36 C74 36 42 74 44 114 C46 146 67 167 86 196 C106 226 126 276 148 308 C160 326 176 318 176 292 C176 258 164 222 170 198 C178 166 212 150 214 108 C216 64 172 36 115 36 Z"
-                        fill="url(#toothRippleShade)"
-                      />
-                      {/* Concentric acoustic/laser ripple rings */}
-                      {[16, 26, 36, 46, 56, 66, 76, 86, 98, 110, 124, 138, 152, 168].map(
-                        (r, idx) => (
-                          <circle
-                            key={r}
-                            cx="96"
-                            cy="104"
-                            r={r}
-                            fill="none"
-                            stroke="#C8CED5"
-                            strokeOpacity={Math.max(0.14, 0.52 - idx * 0.025)}
-                            strokeWidth="2.4"
-                          />
-                        )
-                      )}
-                      {/* Crimson concentric bullseye target */}
-                      <circle
-                        cx="96"
-                        cy="104"
-                        r="14"
-                        fill="none"
-                        stroke="#B83B3E"
-                        strokeOpacity="0.72"
-                        strokeWidth="1.6"
-                      />
-                      <circle
-                        cx="96"
-                        cy="104"
-                        r="9"
-                        fill="none"
-                        stroke="#B83B3E"
-                        strokeOpacity="0.82"
-                        strokeWidth="1.6"
-                      />
-                      <circle
-                        cx="96"
-                        cy="104"
-                        r="4.2"
-                        fill="none"
-                        stroke="#B83B3E"
-                        strokeOpacity="0.9"
-                        strokeWidth="1.6"
-                      />
-                    </svg>
+                  <div className="relative flex-1 min-h-0 overflow-hidden bg-white flex flex-col items-center justify-center px-6">
+                    <FotonaWelcomeBackdrop className="absolute inset-0" />
 
-                    <div className="relative z-10 flex flex-col items-center text-center mt-2">
-                      <h2 className="text-[25px] font-light tracking-[-0.01em] text-[#454B52] whitespace-nowrap">
+                    <div className="relative z-10 flex flex-col items-center text-center -mt-4">
+                      <h2 className="text-[28px] font-extralight tracking-[-0.015em] text-[#1F2429] whitespace-nowrap">
                         Welcome to Fotona
-                        <sup className="text-[14px] font-normal ml-0.5 text-[#525860]">
+                        <sup className="text-[15px] font-light ml-0.5 text-[#2E343B]">
                           ®
                         </sup>
                       </h2>
 
-                      <div className="mt-[64px] text-[18px] font-light leading-[1.32] text-[#646B73]">
+                      <div className="mt-[106px] text-[20px] font-extralight leading-[1.28] text-[#2F353C]">
                         <div>please select</div>
                         <div>procedure group</div>
                       </div>
 
-                      <div className="mt-3.5 text-[18px] font-light tracking-[0.12em] text-[#646B73]">
+                      <div className="mt-3 text-[19px] font-extralight tracking-[0.06em] text-[#3B424A]">
                         &lt;&lt;&lt;
                       </div>
                     </div>
